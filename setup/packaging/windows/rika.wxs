@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Installeur MSI de Rika (WiX Toolset v5).
+  Variables passées par `wix build -d` :
+    Version   : version du produit (ex. 1.0.0)
+    SourceDir : dossier produit par setup/scripts/build_nuitka.py (build/dist)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Rika"
+           Manufacturer="yolezz"
+           Version="$(Version)"
+           UpgradeCode="6C1D5B9A-3E7F-4B52-9A1C-5D2E8F4A7B13"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <!-- mise à jour : une version plus récente remplace l'ancienne, pas de retour en arrière -->
+    <MajorUpgrade DowngradeErrorMessage="Une version plus récente de Rika est déjà installée." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Rika" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Rika" />
+    </StandardDirectory>
+
+    <!-- tous les fichiers de la compilation Nuitka -->
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(SourceDir)\**" />
+    </ComponentGroup>
+
+    <!-- raccourci du menu Démarrer -->
+    <ComponentGroup Id="MenuShortcuts" Directory="AppMenuFolder">
+      <Component Id="RikaShortcut" Guid="B7E2A4C1-8D3F-4E65-A0B9-1F6C3D9E5A28">
+        <Shortcut Id="RikaStartMenu" Name="Rika" Target="[INSTALLFOLDER]rika.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveAppMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\yolezz\Rika" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Rika" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="MenuShortcuts" />
+    </Feature>
+  </Package>
+</Wix>

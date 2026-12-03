@@ -26,3 +26,16 @@ debugging_tool.py
 usernote.txt
 script.py
 **/hide/
+# environnement et sorties de build
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+# réglages locaux (clés API, mots de passe) et jeton d'interface
+settings.json
+runtime/
+.env
+.env.*
+!.env.example

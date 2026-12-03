@@ -1,0 +1,11 @@
+AUDIO
+IS_THERE_SPOTIFY
+WIFI
+called
+check_audio_call
+conversation
+fast_called
+get_all_apps_thread
+prompt
+spotify
+treating_response

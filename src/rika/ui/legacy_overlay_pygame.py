@@ -1,11 +1,13 @@
+"""Interface graphique de Rika (ancien overlay pygame, remplacé par ui/overlay en Qt).
+
+Ce module s'exécute à l'import (il ouvre la fenêtre puis boucle jusqu'à la fermeture) :
+il est lancé par `rika gui`, normalement démarré automatiquement par le cœur de Rika.
+Sous Windows la fenêtre est un calque transparent toujours au premier plan ; ailleurs,
+c'est une fenêtre ordinaire (la transparence repose sur l'API Win32).
+"""
 from pynput import mouse, keyboard
-import pygetwindow as gw
 import threading
 import pyautogui
-import win32gui
-import win32con
-import win32api
-import win32clipboard
 import pygame
 import socket
 import json
@@ -13,7 +15,10 @@ import time
 import sys
 import cv2
 
-time.sleep( 30 )
+from rika import paths
+from rika.ui import protocol as gui_protocol
+from rika.compat.win32 import IS_WINDOWS, win32api, win32clipboard, win32con, win32gui
+from rika.jsonio import Json
 
 charged = 0
 def charge():
@@ -21,26 +26,24 @@ def charge():
     charged += 1
     print( f"Charged {charged}" )
 
-class Json:
-    def write( informations: dict, json_name: str ):
-        json_object = json.dumps( informations, indent=4 )
-        with open( json_name, 'w', encoding="utf-8" ) as outfile:
-            outfile.write( json_object )
-    def read( json_name: str ):
-        with open( json_name, 'r', encoding="utf-8" ) as infile:
-            informations = json.load( infile )
-        return informations
-
 charge()
 
-WIDTH = pyautogui.size().width
-HEIGHT = pyautogui.size().height
+SETTINGS = Json.read( str( paths.settings_path() ) )
+
+SCREEN_WIDTH = pyautogui.size().width
+SCREEN_HEIGHT = pyautogui.size().height
+if IS_WINDOWS:
+    # calque plein écran transparent
+    WIDTH, HEIGHT = SCREEN_WIDTH, SCREEN_HEIGHT
+else:
+    # pas de transparence hors Windows : fenêtre ordinaire plus petite
+    WIDTH, HEIGHT = int( SCREEN_WIDTH * 0.6 ), int( SCREEN_HEIGHT * 0.6 )
 
 print( f"{WIDTH=}, {HEIGHT=}" )
 
 FILL_COLOR = ( 0, 0, 0 )
-LIGHT_BLUE = tuple( Json.read( "settings.json" )["gui"]["color"] )
-FONT = Json.read( "settings.json" )["gui"]["font"]
+LIGHT_BLUE = tuple( SETTINGS["gui"]["color"] )
+FONT = paths.resolve_str( SETTINGS["gui"]["font"] )
 
 pygame.init()
 screen = pygame.display.set_mode( ( WIDTH, HEIGHT ) )
@@ -48,28 +51,29 @@ pygame.display.set_caption( 'Rika' )
 
 charge()
 
-hwnd = pygame.display.get_wm_info()["window"]
-win32gui.SetWindowLong( 
-    hwnd,
-    win32con.GWL_EXSTYLE,
-    ( 
-        win32gui.GetWindowLong( hwnd, win32con.GWL_EXSTYLE )
-        | win32con.WS_EX_LAYERED
-        | win32con.WS_EX_TOOLWINDOW   # ← cache l'icône de la barre des tâches
-    ) & ~win32con.WS_EX_APPWINDOW     # ← retire le style qui force l'apparition
-)
-win32gui.SetLayeredWindowAttributes( 
-    hwnd,
-    win32api.RGB( FILL_COLOR[0], FILL_COLOR[1], FILL_COLOR[2] ),
-    0,
-    win32con.LWA_COLORKEY
-)
-win32gui.SetWindowPos( 
-    hwnd,
-    win32con.HWND_TOPMOST,
-    0, 0, 0, 0,
-    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
-)
+hwnd = pygame.display.get_wm_info().get( "window" )
+if IS_WINDOWS:
+    win32gui.SetWindowLong(
+        hwnd,
+        win32con.GWL_EXSTYLE,
+        (
+            win32gui.GetWindowLong( hwnd, win32con.GWL_EXSTYLE )
+            | win32con.WS_EX_LAYERED
+            | win32con.WS_EX_TOOLWINDOW   # cache l'icône de la barre des tâches
+        ) & ~win32con.WS_EX_APPWINDOW     # retire le style qui force l'apparition
+    )
+    win32gui.SetLayeredWindowAttributes(
+        hwnd,
+        win32api.RGB( FILL_COLOR[0], FILL_COLOR[1], FILL_COLOR[2] ),
+        0,
+        win32con.LWA_COLORKEY
+    )
+    win32gui.SetWindowPos(
+        hwnd,
+        win32con.HWND_TOPMOST,
+        0, 0, 0, 0,
+        win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+    )
 
 charge()
 
@@ -171,12 +175,14 @@ def _get_clipboard_text():
             return None
 
 def forceTopmost():
-    win32gui.SetWindowPos( 
+    if not IS_WINDOWS:
+        return
+    win32gui.SetWindowPos(
         hwnd,
         win32con.HWND_TOPMOST,
         0, 0, 0, 0,
         win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
-)
+    )
 
 # def onFocusGained( hwnd, callback ):
 #     global running
@@ -526,7 +532,6 @@ class TextInputSprite(pygame.sprite.Sprite):
         "^i": "î",
         "^o": "ô",
         "^u": "û",
-        "`u": "ù",
         "`a": "à"
     }
 
@@ -753,21 +758,33 @@ def _trigger( *_ ):
     _detected.set()
 
 def focusWindow():
+    # volontairement inactif : la prise de focus forcée gênait les autres applications
     return
-    print( "focus window" )
-    window = gw.getWindowsWithTitle( "Rika" )
-    if window:
-        win = window[0]
-        win.restore()   # si minimisée
-        win.activate()  # focus
 
 charge()
 
 mouse.Listener( on_move=_trigger, on_click=_trigger, on_scroll=_trigger ).start()
 keyboard.Listener( on_press=_trigger ).start()
 
-client_socket = socket.socket( socket.AF_INET, socket.SOCK_STREAM )
-client_socket.connect( ( 'localhost', Json.read( "./settings.json" )["gui"]["communication-port"] ) )
+def connectToRika( timeout: float = 180.0 ):
+    """Se connecte au cœur de Rika (avec réessais) et s'authentifie avec le jeton partagé."""
+    port = SETTINGS["gui"]["communication-port"]
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        token = gui_protocol.read_token()
+        if token:
+            try:
+                connection = socket.create_connection( ( gui_protocol.HOST, port ), timeout=5 )
+                connection.sendall( gui_protocol.encode( { "auth": token } ) )
+                connection.settimeout( 1.0 )
+                return connection
+            except OSError:
+                pass
+        time.sleep( 1 )
+    sys.exit( "Impossible de se connecter à Rika (le cœur est-il démarré ?)" )
+
+
+client_socket = connectToRika()
 
 socket_running = True
 queue_send = []
@@ -786,42 +803,37 @@ def send():
     while socket_running:
         if queue_send:
             input_string = str( queue_send.pop( 0 ) )
-
-            if not input_string.endswith( '\n' ):
-                input_string += '\n'
-
-            # Envoi des données
-            client_socket.sendall( input_string.encode( 'utf-8' ) )
+            try:
+                client_socket.sendall( gui_protocol.encode( input_string ) )
+            except OSError:
+                socket_running = False
         else:
             time.sleep( 0.1 )
 
 
 def onReceiveSocket():
     global socket_running
+    buffer = gui_protocol.LineBuffer()
     try:
         while socket_running:
-            received = client_socket.recv( 1024 ).decode( 'utf-8' )
-            if received.find( '\n' ) != -1:
-                informations = received.split( '\n' )
-            else:
-                informations = [received]
-            for i, information in enumerate( informations ):
-                if len( information ) == 0:
-                    informations.pop( i )
-            for information in informations:
+            try:
+                received = client_socket.recv( 4096 )
+            except socket.timeout:
+                continue
+            if not received:
+                raise ConnectionResetError
+            for information in buffer.feed( received ):
                 try:
-                    print( information )
                     data = json.loads( information )
-                    print( "data received :", json.dumps( data, indent=4 ) )
-
-                    if data["args"] != None:
+                    if not isinstance( data, dict ):
+                        continue
+                    if data.get( "args" ) is not None:
                         callFunctionWithArgs( data["function"], data["args"] )
                     else:
                         callFunction( data["function"] )
-                except json.JSONDecodeError as e:
+                except ( json.JSONDecodeError, KeyError ) as e:
                     print( e )
-            time.sleep( 0.1 )
-    except ConnectionResetError:
+    except ( ConnectionError, OSError, ValueError ):
         print( "Connection closed by server" )
         socket_running = False
         GUI.quitGUI()
@@ -928,20 +940,20 @@ charge()
 all_sprite = pygame.sprite.Group()
 
 initiating_sprite = Loading( 
-    "./assets/gui/Blender/loading0001-0250.avi"
+    paths.resolve_str( "./assets/gui/Blender/loading0001-0250.avi" )
 )
 loading_sprite = LoadingSprite( 
     WIDTH/1.95,
     ( WIDTH/4.29, HEIGHT/26 )
 )
 ready_sprite = SystemReady( 
-    "./assets/gui/Blender/ready0001-0250.avi"
+    paths.resolve_str( "./assets/gui/Blender/ready0001-0250.avi" )
 )
 system_on_sprite = SystemOn( 
-    "./assets/gui/Blender/on0001-0250.avi"
+    paths.resolve_str( "./assets/gui/Blender/on0001-0250.avi" )
 )
 rika = Rika( 
-    "./assets/gui/Blender/Rika0001-0250.avi"
+    paths.resolve_str( "./assets/gui/Blender/Rika0001-0250.avi" )
 )
 text_input_sprite = TextInputSprite(
     ( WIDTH // 4, HEIGHT // 4 ),

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Rika
+Comment=Assistant vocal
+Exec=/usr/bin/rika
+Terminal=true
+Categories=Utility;AudioVideo;
