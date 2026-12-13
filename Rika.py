@@ -2077,7 +2077,22 @@ class Model:
                 }
             )
 
-            response.raise_for_status()
+            try:
+                response.raise_for_status()
+            except requests.exceptions.HTTPError as e:
+                log(
+                    "askModel error",
+                    json.dumps(
+                        {
+                            "error": str(e),
+                            "conversation": conversation,
+                            "model": "auto"
+                        },
+                        indent=4
+                    ),
+                    "error"
+                )
+                time.sleep( 1 )
 
             log(
                 "askModel response",

@@ -1,38 +1,41 @@
 # Rika
 
-Rika est un assistant IA personnel pour Windows. Elle combine reconnaissance vocale,
-synthese vocale, modeles locaux ou distants, automatisation du bureau, email,
-Spotify et une interface graphique animee.
+Rika est un assistant IA personnel pour Windows. Elle combine activation
+vocale, entrée texte, synthèse vocale Edge TTS, reconnaissance de paroles,
+modèles distants via OmniRoute, analyse d'images locale, automatisation du
+bureau, e-mail, Spotify et une interface Pygame animée.
 
-## Fonctionnalites
+## Fonctionnalités
 
-- Activation vocale par nom ou raccourci clavier configurable
-- Entrée texte et conversation orale
-- Gestion du temps, de la date, de la météo et de la localisation
-- Capture et analyse d'écrans ou de la webcam
-- Recherche web et reconnaissance musicale
-- Lecture de musique et controle de Spotify
-- Ouverture d'applications, de fichiers et de liens
-- Lecture et envoi d'e-mails
-- Execution de protocoles personnalisés
-- Sauvegarde de fichiers et creation de diagrammes
-- Memoire conversationnelle locale
-- Interface Pygame transparente et toujours au premier plan
+- Activation par variantes du nom prononcé ou par raccourci clavier
+- Conversations vocales via Whisper/speech-recognition ou saisie texte
+- Gestion de l'heure, de la date, des minuteurs, des chronomètres et de la météo
+- Capture et analyse de l'écran ou de la webcam avec Ollama
+- Recherche web DuckDuckGo avec visite et synthèse des pages
+- Reconnaissance musicale avec Shazam
+- Lecture et contrôle de Spotify
+- Ouverture d'applications, fichiers et liens
+- Lecture et envoi d'e-mails via IMAP/SMTP
+- Exécution de protocoles personnalisés
+- Sauvegarde et modification de fichiers
+- Création de diagrammes, chronomètres, minuteurs et widgets
+- Mode incognito et mémoire conversationnelle locale
+- Interface Pygame transparente, survolante et toujours au premier plan
+- Notifications Windows facultatives
 
 ## Prérequis
 
 - Windows
-- Python 3.12 recommande
+- Python 3.12 recommandé
 - Microphone et haut-parleurs
 - [FFmpeg](https://ffmpeg.org/)
 - [OmniRoute](https://github.com/diegosouzapw/OmniRoute)
-- [Ollama](https://ollama.com/) si les modèles locaux sont utilisés
-- Comptes ou clés optionnels selon les fonctionnalités : Groq/OmniRoute,
-  Spotify, Gmail et Shazam
+- [Ollama](https://ollama.com/) pour l'analyse locale d'images
+- Comptes ou identifiants optionnels : Spotify, Gmail/IMAP ou autre messagerie
 
-Rika utilise aussi plusieurs composants Windows, notamment Win32, Pyaudio,
-Pyaudiowpatch et Keyboard. Certaines fonctionnalités peuvent donc ne pas être
-disponibles sur macOS ou Linux.
+Rika utilise notamment Win32, PyAudio/Pyaudiowpatch, Pynput, Pygame,
+speech-recognition, Keyboard et Tkinter. Certaines fonctions sont donc
+spécifiques à Windows.
 
 ## Installation
 
@@ -44,13 +47,12 @@ python -m pip install -r requirements.txt
 python setup.py
 ```
 
-Le script `setup.py` installe FFmpeg avec WinGet lorsqu'il est disponible,
-prepare les dossiers et les fichiers JSON par défaut, puis demande les données
-de configuration suivantes :
+Le script `setup.py` tente d'installer FFmpeg avec WinGet, crée les dossiers
+nécessaires et les fichiers JSON par défaut, puis demande notamment :
 
-- votre nom et adresse e-mail
+- le nom de l'utilisateur et son adresse e-mail
 - le nom de l'assistant
-- les noms vocaux d'activation
+- les variantes vocales d'activation
 - la clé API OmniRoute
 - les identifiants e-mail, si utilisés
 - les identifiants Spotify, si utilisés
@@ -61,7 +63,25 @@ Installez ensuite OmniRoute :
 npm install -g omniroute
 ```
 
-Puis configurez sa clé API dans le parametre `api.api-key` de `settings.json`.
+Configurez ensuite sa clé API dans `settings.json`, avec la clé attendue par
+votre instance OmniRoute :
+
+```json
+{
+  "api": {
+    "api-key": "VOTRE_CLE",
+    "max-api-retries": 10
+  }
+}
+```
+
+Le noyau se connecte à OmniRoute sur :
+
+```text
+http://localhost:20128/v1/chat/completions
+```
+
+Les requêtes utilisent le modèle `auto`.
 
 ## Configuration
 
@@ -69,82 +89,122 @@ Les principaux paramètres sont stockés dans `settings.json` :
 
 | Paramètre | Description |
 | --- | --- |
-| `assistant-name` | Nom affiche de l'assistant |
+| `assistant-name` | Nom affiché de l'assistant |
 | `call.names` | Variantes vocales reconnues comme activation |
-| `call.hotkey` | Raccourci clavier par défaut |
+| `call.hotkey` | Raccourci clavier, `Ctrl+Alt+R` par défaut |
+| `audio.audio` | Active ou désactive les entrées/sorties vocales |
 | `audio.voice` | Voix Edge TTS |
-| `audio.voice-volume` | Volume de la voix |
-| `gui.color` | Couleur RVB utilisée par l'interface |
+| `audio.voice-volume` | Volume de la synthèse vocale |
+| `audio.listen-time-limit` | Durée maximale d'écoute |
+| `gui.color` | Couleur RGB utilisée par l'interface |
 | `gui.font` | Police Pygame |
-| `gui.communication-port` | Port local de communication |
+| `gui.communication-port` | Port local entre le noyau et l'interface |
+| `gui.notifications` | Active les notifications Windows |
 | `email` | Informations SMTP/IMAP |
-| `spotify-player` | Identifiants Spotify |
-| `api` | Configuration de l'API OmniRoute |
+| `spotify-player` | Identifiants et appareil Spotify |
+| `server.url` | URL facultative pour conserver la conversation sur un serveur |
+| `api` | Configuration OmniRoute |
 
-Les données configurables sont également réparties entre :
+Après une installation ou une modification, vérifiez aussi les sections
+`directories`, `reset-protocol-name` et `spotify-player`.
 
-- `assets/contacts.json` : contacts
+Les données configurables sont réparties entre :
+
+- `assets/contacts.json` : contacts et relations
 - `assets/playlists.json` : playlists personnalisées
 - `assets/protocols/protocols.json` : commandes personnelles
 - `assets/usernote.txt` : informations conservées pour l'assistant
-- `assets/conversation.json` : état de la conversation
+- `assets/conversation.json` : historique conversationnel
 
 ## Lancement
 
-Dans un terminal Windows :
+Démarrez d'abord OmniRoute et Ollama si les fonctions correspondantes sont
+utilisées.
+
+Dans un premier terminal Windows, lancez le noyau :
 
 ```powershell
 python Rika.py
 ```
 
-Puis démarrez l'interface séparée dans un autre terminal :
+Dans un second terminal, lancez l'interface :
 
 ```powershell
 python gui.py
 ```
 
-L'interface doit se connecter au noyau par le port défini dans
-`settings.json` (`gui.communication-port`).
+Important : `Rika.py` crée immédiatement un serveur TCP et attend la
+connexion de `gui.py`. Conservez les deux processus ouverts pendant
+l'utilisation.
+
+Le noyau écoute sur `0.0.0.0` avec le port défini par
+`gui.communication-port`. Pour éviter tout conflit, les deux côtés doivent
+utiliser exactement la même valeur. Le port par défaut du dépôt est `5437`.
+`setup.py` doit aussi être vérifié après configuration si vous utilisez une
+nouvelle installation, car sa valeur locale peut différer d'une configuration
+existante.
 
 ## Utilisation
 
-- Prononcez une variante du nom Rika, ou utilisez `Ctrl+Alt+R`
-- Utilisez l'entrée clavier intégrée à l'interface si le mode écrit est activé
-- Dites « au revoir » ou demandez la mise en veille pour arrêter une
-  interaction
-- Modifiez `settings.json` pour personnaliser la voix, les noms d'appel,
-  le raccourci, le volume ou les couleurs
+- Prononcez une variante du nom configurée, ou utilisez `Ctrl+Alt+R`
+- Utilisez l'entrée texte intégrée à l'interface lorsque `audio.audio` vaut
+  `false`
+- Demandez à Rika de mettre le système en veille ou dites « au revoir » pour
+  terminer une interaction
+- Activez ou désactivez le mode incognito par demande vocale ou texte
+- Modifiez `settings.json` pour personnaliser les noms d'appel, la voix, le
+  raccourci, le volume, les couleurs ou les notifications
 
-La configuration de l'entrée clavier peut être limitée aux applications
-autorisées par Windows.
+## Modèles et outils
+
+Les réponses principales sont demandées à OmniRoute avec `model: "auto"`.
+Les réponses doivent respecter un format JSON attendu par le noyau. Rika peut
+ensuite exécuter des outils internes et demander une nouvelle réponse pour
+résumer le résultat.
+
+Ollama est utilisé pour analyser les captures d'écran et les images de webcam.
+Le modèle de vision par défaut dans `Rika.py` est `qwen3.6`.
+
+Le projet prend notamment en charge :
+
+`analyseNewImage`, `analyseOldImage`, `sendEmail`, `openLink`,
+`getLocalisation`, `getWeather`, `getTime`, `createChart`, `createWidget`,
+`startChrono`, `stopChrono`, `startTimer`, `getRemainingTime`, `openApp`,
+`doProtocol`, `playMusic`, `recognizeMusic`, `setMusicState`,
+`changeMusicTrack`, `saveFile`, `getFileList`, `getFileContent`,
+`modifyFileContent`, `webSearch`, `setIncognito`, `getIncognito`,
+`sleepSystem` et `notUnderstand`.
 
 ## Architecture
 
 ```text
 Rika.py
-├── reconnaissance et synthese vocales
-├── appels aux modèles IA
-├── outils système, web, email et Spotify
-├── captures écran/webcam
-└── serveur TCP vers l'interface
+├── serveur TCP local vers l'interface
+├── reconnaissance et synthèse vocales
+├── appels OmniRoute
+├── mémoire conversationnelle
+├── analyse d'images via Ollama
+└── outils système, web, e-mail et Spotify
 
 gui.py
-├── affichage Pygame
-├── overlay transparent
+├── interface Pygame plein écran
+├── affichage transparent
+├── overlay toujours au premier plan
 ├── animations
 └── entrée texte
 ```
 
-Le noyau et l'interface communiquent par sockets sur localhost.
-
-### Pipeline vocal simplifié
+### Communication
 
 ```text
-Microphone
-  -> reconnaissance vocale
-  -> modèle IA
-  -> outils ou réponse
-  -> synthese vocale
+OmniRoute/API IA
+      ↑
+Rika.py <-- socket TCP localhost --> gui.py
+      |
+      ├── Microphone / Edge TTS
+      ├── E-mail / Spotify / Web
+      ├── Écran / Webcam / Ollama
+      └── Applications / fichiers / protocoles
 ```
 
 ## Structure du projet
@@ -152,7 +212,7 @@ Microphone
 ```text
 Rika/
 ├── Rika.py                 # noyau de l'assistant
-├── gui.py                  # interface graphique
+├── gui.py                  # interface graphique Pygame
 ├── setup.py                # configuration initiale
 ├── settings.json           # configuration locale
 ├── requirements.txt        # dépendances Python
@@ -169,20 +229,19 @@ Rika/
 
 ## Sécurité des données
 
-`settings.json` peut contenir des clés API, mots de passe d'application et
-tokens. Ne partagez jamais ce fichier et ne publiez pas ses valeurs dans les
-issues ou copies d'écrans.
-
-Avant toute modification du dépôt, vérifiez que les informations personnelles
-et les identifiants ne sont pas suivis par Git :
+`settings.json` peut contenir des clés API, mots de passe d'application,
+tokens Spotify ou identifiants e-mail. Ne partagez jamais ce fichier, ne
+publiez pas ses valeurs dans une issue et vérifiez qu'il n'est pas suivi par
+Git :
 
 ```powershell
 git status
 git diff
 ```
 
-Rika peut exécuter des commandes et actions sur le système. Utilisez uniquement
-des protocoles dont vous maîtrisez le contenu.
+Rika peut ouvrir des applications, lire ou modifier des fichiers, envoyer des
+e-mails et exécuter des protocoles. Utilisez uniquement des protocoles dont
+vous maîtrisez le contenu.
 
 ## Diagnostic
 
@@ -190,12 +249,12 @@ En cas de problème, relevez :
 
 - la description du bug
 - les étapes de reproduction
-- la sortie des deux terminaux
-- les fichiers utiles dans `debug/`
+- la sortie des terminaux `Rika.py` et `gui.py`
+- les journaux utiles dans `debug/`
 
-Avant d'envoyer les journaux, supprimez les données personnelles de
-`settings.json`, `assets/conversation.json`, `debug/` et du texte transmis au
-modèle. Attention : la conversation peut contenir des données sensibles.
+Avant de partager un journal, retirez les données personnelles présentes dans
+`settings.json`, `assets/conversation.json`, `assets/usernote.txt` et
+`debug/`. Les conversations peuvent contenir des informations sensibles.
 
 ## Licence
 
