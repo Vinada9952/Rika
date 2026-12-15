@@ -14,3 +14,6 @@
 - [ ] optimise Rika with RAM
 - [ ] secure passwords with encryption
 - [ ] Fix vision model
+- [x] Organize how models are used
+- [ ] add sound when user can speak
+- [x] add protocols description
