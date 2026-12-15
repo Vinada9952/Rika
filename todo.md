@@ -1,14 +1,38 @@
+- [x] make GUI
 - [ ] upload files
 - [ ] connect to school portal
+- [x] web search tool
+- [x] fix crash when windows are minimized
+- [x] add log
+- [x] add protocols in other process
+- [x] add contact
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
-- [ ] make assistant resum video screenshot or webcam
+- [ ] make assistant resume video screenshot or webcam
+- [x] add sound effects when assistant activates and deactivate
+- [x] getlocalisation tool
+- [x] getweather tool
 - [ ] assistant can send documents in mails
+- [ ] ui to change settings
+- [x] emails (read/send)
+- [x] insert earase memory in standard protocol
 - [ ] fix webcam index
+- [x] tool save file
+- [x] spotify API
+- [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
+- [x] fix app opening choosing
 - [ ] fix notUnderstand
+- [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
+- [x] user's note for ai
 - [ ] make web version
 - [ ] Add alarms
+- [x] README.md
 - [ ] add reminders
+- [ ] user can choose language
+- [x] change agent's name
+- [ ] script to update settings
+- [ ] installer script
 - [ ] add sound/image indicator when user can speak
+- [x] output diagram in Json
 - [ ] fix fast_called with diagram
 - [ ] agent can take note
 - [ ] optimise Rika with RAM
@@ -17,3 +41,4 @@
 - [x] Organize how models are used
 - [ ] add sound when user can speak
 - [x] add protocols description
+- [ ] fix websearch
