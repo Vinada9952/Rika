@@ -27,6 +27,7 @@
 - [ ] Add alarms
 - [x] README.md
 - [ ] add reminders
+- [ ] mac and linux version
 - [ ] user can choose language
 - [x] change agent's name
 - [ ] script to update settings
