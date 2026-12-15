@@ -20,16 +20,22 @@
 - [x] spotify API
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [x] fix app opening choosing
+- [x] app scan thread
 - [ ] fix notUnderstand
+- [x] make recognizeMusic also use spotify
 - [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
 - [x] user's note for ai
 - [ ] make web version
 - [ ] Add alarms
 - [x] README.md
 - [ ] add reminders
-- [ ] mac and linux version
+- [ ] web, android mac and linux version
+- [x] getemail thread when user input
 - [ ] user can choose language
+- [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
+- [x] adapt model return for path, link or json
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
+- [ ] API for tools and other scripts
 - [x] change agent's name
 - [ ] script to update settings
 - [ ] installer script
