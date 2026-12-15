@@ -29,6 +29,7 @@
 - [ ] add reminders
 - [ ] mac and linux version
 - [ ] user can choose language
+- [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
 - [x] change agent's name
 - [ ] script to update settings
 - [ ] installer script
