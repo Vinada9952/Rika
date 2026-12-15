@@ -587,6 +587,16 @@ Phrase finale:
             
             # Vérifier que le fichier a été créé et n'est pas vide
             if not os.path.exists( f"{CACHE_PATH}output.mp3" ) or os.path.getsize( f"{CACHE_PATH}output.mp3" ) == 0:
+                log(
+                    "Failed to generate voice",
+                    {
+                        "text": text,
+                        "voice": voice,
+                        "file_exists": os.path.exists( f"{CACHE_PATH}output.mp3" ),
+                        "file_size": os.path.getsize( f"{CACHE_PATH}output.mp3" ) if os.path.exists( f"{CACHE_PATH}output.mp3" ) else 0
+                    },
+                    "warning"
+                )
                 pass
             else:
                 is_correctly_generated = True
@@ -2546,7 +2556,10 @@ def webSearch(query):
         list: Résultats avec titre, lien et description
     """
 
-    return Model.askWebModel( query ), True
+    try:
+        return Model.askWebModel( query ), True
+    except NoResponseError:
+        return "Aucun résultat trouvé.", True
 
     # results = []
 

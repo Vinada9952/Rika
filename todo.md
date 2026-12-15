@@ -13,3 +13,4 @@
 - [ ] agent can take note
 - [ ] optimise Rika with RAM
 - [ ] secure passwords with encryption
+- [ ] Fix vision model
