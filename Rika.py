@@ -6522,7 +6522,7 @@ def chat():
                             else:
                                 result = "Le mode incognito est désactivé"
                             do_response = True
-                        elif tool["name"] == "notUnderstand":
+                        elif tool["name"] == "notUnderstand": # well agent doesn't know it exists, so it is useless for now
                             if not fast_called:
                                 not_understand = True
                                 break
