@@ -17,16 +17,21 @@
 - [x] insert earase memory in standard protocol
 - [ ] fix webcam index
 - [x] tool save file
+- [x] disable agent after 10 sec of inactivity
 - [x] spotify API
+- [ ] tool custom python script
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [x] fix app opening choosing
 - [x] app scan thread
 - [ ] fix notUnderstand
+- [ ] getPerformance tool or performance widget
 - [x] make recognizeMusic also use spotify
 - [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
 - [x] user's note for ai
 - [ ] make web version
+- [x] imap mail server in settings
 - [ ] Add alarms
+- [ ] fix stt with whisper + SpeechRecognition (only SR works)
 - [x] README.md
 - [ ] add reminders
 - [ ] web, android mac and linux version
@@ -35,6 +40,13 @@
 - [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
 - [x] adapt model return for path, link or json
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
+- [x] fast-call (prompt + wake word) that sleeps the agent right after response
+- [x] Stopwatch
+- [x] timer
+- [x] gettime
+- [x] port option in socket communication for the ui
+- [ ] just remove no-wifi support because it is too buggy and slow
+- [ ] Play music on phone
 - [ ] API for tools and other scripts
 - [x] change agent's name
 - [ ] script to update settings
@@ -45,6 +57,7 @@
 - [ ] agent can take note
 - [ ] optimise Rika with RAM
 - [ ] secure passwords with encryption
+- [x] incognito mode
 - [ ] Fix vision model
 - [x] Organize how models are used
 - [ ] add sound when user can speak
