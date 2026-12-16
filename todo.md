@@ -1,22 +1,28 @@
+- [ ] fix webcam index
+- [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
+- [ ] fix notUnderstand
+- [ ] fix stt with whisper + SpeechRecognition (only SR works)
+- [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
+- [ ] fix fast_called with diagram
+- [ ] Fix vision model
+- [ ] fix websearch
+
+---
+
 - [ ] upload files
 - [ ] connect to school portal
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
 - [ ] make assistant resume video screenshot or webcam
 - [ ] assistant can send documents in mails
 - [ ] ui to change settings
-- [ ] fix webcam index
 - [ ] tool custom python script
-- [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
-- [ ] fix notUnderstand
 - [ ] getPerformance tool or performance widget
 - [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
 - [ ] make web version
 - [ ] Add alarms
-- [ ] fix stt with whisper + SpeechRecognition (only SR works)
 - [ ] add reminders
 - [ ] web, android mac and linux version
 - [ ] user can choose language
-- [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
 - [ ] just remove no-wifi support because it is too buggy and slow
 - [ ] Play music on phone
@@ -24,13 +30,13 @@
 - [ ] script to update settings
 - [ ] installer script
 - [ ] add sound/image indicator when user can speak
-- [ ] fix fast_called with diagram
 - [ ] agent can take note
 - [ ] optimise Rika with RAM
 - [ ] secure passwords with encryption
-- [ ] Fix vision model
 - [ ] add sound when user can speak
-- [ ] fix websearch
+
+---
+
 - [x] user's note for ai
 - [x] make GUI
 - [x] web search tool
