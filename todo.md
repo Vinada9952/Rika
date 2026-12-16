@@ -1,65 +1,65 @@
-- [x] make GUI
 - [ ] upload files
 - [ ] connect to school portal
+- [ ] time for the user to refuse a prompt or the ai to find unintended prompts
+- [ ] make assistant resume video screenshot or webcam
+- [ ] assistant can send documents in mails
+- [ ] ui to change settings
+- [ ] fix webcam index
+- [ ] tool custom python script
+- [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
+- [ ] fix notUnderstand
+- [ ] getPerformance tool or performance widget
+- [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
+- [ ] make web version
+- [ ] Add alarms
+- [ ] fix stt with whisper + SpeechRecognition (only SR works)
+- [ ] add reminders
+- [ ] web, android mac and linux version
+- [ ] user can choose language
+- [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
+- [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
+- [ ] just remove no-wifi support because it is too buggy and slow
+- [ ] Play music on phone
+- [ ] API for tools and other scripts
+- [ ] script to update settings
+- [ ] installer script
+- [ ] add sound/image indicator when user can speak
+- [ ] fix fast_called with diagram
+- [ ] agent can take note
+- [ ] optimise Rika with RAM
+- [ ] secure passwords with encryption
+- [ ] Fix vision model
+- [ ] add sound when user can speak
+- [ ] fix websearch
+- [x] user's note for ai
+- [x] make GUI
 - [x] web search tool
 - [x] fix crash when windows are minimized
 - [x] add log
 - [x] add protocols in other process
 - [x] add contact
-- [ ] time for the user to refuse a prompt or the ai to find unintended prompts
-- [ ] make assistant resume video screenshot or webcam
 - [x] add sound effects when assistant activates and deactivate
 - [x] getlocalisation tool
 - [x] getweather tool
-- [ ] assistant can send documents in mails
-- [ ] ui to change settings
 - [x] emails (read/send)
 - [x] insert earase memory in standard protocol
-- [ ] fix webcam index
 - [x] tool save file
 - [x] disable agent after 10 sec of inactivity
 - [x] spotify API
-- [ ] tool custom python script
-- [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [x] fix app opening choosing
 - [x] app scan thread
-- [ ] fix notUnderstand
-- [ ] getPerformance tool or performance widget
 - [x] make recognizeMusic also use spotify
-- [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
-- [x] user's note for ai
-- [ ] make web version
 - [x] imap mail server in settings
-- [ ] Add alarms
-- [ ] fix stt with whisper + SpeechRecognition (only SR works)
 - [x] README.md
-- [ ] add reminders
-- [ ] web, android mac and linux version
 - [x] getemail thread when user input
-- [ ] user can choose language
-- [ ] fix recognizeMusic when already recognize with speaker, no need to do it with mic
 - [x] adapt model return for path, link or json
-- [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
 - [x] fast-call (prompt + wake word) that sleeps the agent right after response
 - [x] Stopwatch
 - [x] timer
 - [x] gettime
 - [x] port option in socket communication for the ui
-- [ ] just remove no-wifi support because it is too buggy and slow
-- [ ] Play music on phone
-- [ ] API for tools and other scripts
 - [x] change agent's name
-- [ ] script to update settings
-- [ ] installer script
-- [ ] add sound/image indicator when user can speak
 - [x] output diagram in Json
-- [ ] fix fast_called with diagram
-- [ ] agent can take note
-- [ ] optimise Rika with RAM
-- [ ] secure passwords with encryption
 - [x] incognito mode
-- [ ] Fix vision model
 - [x] Organize how models are used
-- [ ] add sound when user can speak
 - [x] add protocols description
-- [ ] fix websearch
