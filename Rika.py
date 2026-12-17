@@ -36,6 +36,7 @@ import datetime
 import win32con
 import win32api
 import win32gui
+import whisper
 import asyncio
 import win32ui
 import smtplib
@@ -363,6 +364,19 @@ loadPrint()#c
 
 pygame.mixer.init()
 sound_mutex = threading.Lock()
+WHISPER_MODEL = None
+WHISPER_MODEL_LOCK = threading.Lock()
+WHISPER_TRANSCRIPTION_LOCK = threading.Lock()
+LANGUAGE = "fr"
+
+def _get_whisper_model():
+    global WHISPER_MODEL
+    with WHISPER_MODEL_LOCK:
+        if WHISPER_MODEL is None:
+            WHISPER_MODEL = whisper.load_model("base")
+        return WHISPER_MODEL
+
+
 class Sound:
     def listenSRWhisper() -> str | int:
         def _recognize_fast(audio_data):
@@ -372,49 +386,23 @@ class Sound:
             except:
                 return ""
 
-        def _recognize_whisper(audio_data, result_container):
+        def _recognize_whisper(audio_data):
             tmp_path = None
-
             try:
-                wav_bytes = audio_data.get_wav_data()
-
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                    tmp.write(wav_bytes)
+                    tmp.write(audio_data.get_wav_data())
                     tmp_path = tmp.name
 
-                for _ in range(MAX_RETRIES):
-                    try:
-                        with open(tmp_path, "rb") as f:
-                            response = requests.post(
-                                "http://localhost:20128/v1/audio/transcriptions",
-                                headers={
-                                    "Authorization": f"Bearer {OMNIROUTE_API_KEY}",
-                                },
-                                files={
-                                    "file": ("audio.wav", f, "audio/wav")
-                                },
-                                data={
-                                    "model": "auto",
-                                    "language": "fr",
-                                    "response_format": "text",
-                                    "prompt": "Transcription de commandes vocales générales, langage naturel."
-                                },
-                                timeout=60
-                            )
-
-                        response.raise_for_status()
-
-                        result_container["text"] = response.text.strip()
-                        return
-
-                    except Exception:
-                        pass
-
-                result_container["text"] = ""
-
-            except Exception:
-                result_container["text"] = ""
-
+                result = _get_whisper_model().transcribe(
+                    tmp_path,
+                    language=LANGUAGE,
+                    fp16=False,
+                    initial_prompt="Transcription de commandes vocales générales, langage naturel.\nListe de mot de vocabulaire possible : Rika",
+                )
+                return result["text"].strip()
+            except Exception as error:
+                print(f"Whisper transcription error: {error}")
+                return ""
             finally:
                 if tmp_path and os.path.exists(tmp_path):
                     os.unlink(tmp_path)
@@ -436,7 +424,7 @@ class Sound:
 Tu corriges une transcription vocale.
 
 IMPORTANT :
-- SR est souvent faux sur mots rares/tecnhiques
+- SR est souvent faux sur mots rares/techniques
 - Whisper hallucine souvent
 
 Ta priorité ABSOLUE :
@@ -447,16 +435,33 @@ Règles STRICTES :
 - N'invente RIEN
 - Si un mot est différent entre les deux, choisis celui qui semble le plus adapté au contexte.
 - Si aucun des 2 mots est adapté au contexte, choisis en un adapté au contexte (ex. Netherite et Minecraft)
-- Si 2 mots peuvent être valide dans un même contexte, privilégie whisper
+- Si 2 mots peuvent être valides dans un même contexte, privilégie Whisper
 - Corrige les erreurs évidentes
 - Phrase courte et naturelle
 - Aucune explication
+- Rapproche-toi le plus possible de SR
+- Tu travailles pour la reconnaissance d'un agent IA qui s'appelle Rika
+- Si SR et whisper sont trop différent, priorise la logique de la phrase de SR
+
+Comment travailler :
+1. Découpe les deux phrases en syllabes
+2. Compare les syllabes entre les deux phrases
+3. Trouve les syllabes homologues entre les deux phrases
+4. Remets les syllabes en mots et reconstruis la phrase en sélectionnant les homologues. Des syllabes homologues ne peuvent pas se retrouver dans la sortie.
 
 Exemples :
 - SR: quelle est la meilleure couche dans Minecraft pour trouver de la NASA right
-- WHISPER: Quelle est la meilleure couche en Minecraft pour trouver de la netherite ?
-- result : Quelle est la meilleur couche dans Minecraft pour trouver le la netherite ?
-        """
+- WHISPER: La meilleure couche en main raft pour trouver de la netherite ?
+- result : Quelle est la meilleur couche dans Minecraft pour trouver le la netherite ? // Mots mal compris, contexte : minecraft, donc Minecraft et Netherite sont à reconstruire
+
+- SR : ceci est un test
+- WHISPER : CCE artiste
+- result : Ceci est un test. // Trop différent, donc on garde la logique de SR
+
+- SR : Richard, envoie une email
+- WHISPER : Rika, envoie un email
+- result : Rika, envoie un email. // Rika est le nom de l'agent IA, donc on garde Whisper
+"""
 
             prompt = f"""
 SR:
@@ -466,40 +471,15 @@ Whisper:
 {whisper_text}
 
 Phrase finale:
-        """
+"""
 
-            try:
-                # response = Model.askGroqModel( SIMPLE_MODEL, [{"role": "system", "content": config}, {"role": "user", "content": prompt}], "low", MAX_RETRIES, Model.Verification.rawResponse )
-                # response = Model.askModel(
-                #     SIMPLE_MODEL,
-                #     [
-                #         {
-                #             "role": "system",
-                #             "content": config
-                #         },
-                #         {
-                #             "role": "user",
-                #             "content": prompt
-                #         }
-                #     ],
-                #     verification=Model.Verification.rawResponse
-                # )
-                response = Model.askModel(
-                    [
-                        {
-                            "role": "system",
-                            "content": config
-                        },
-                        {
-                            "role": "user",
-                            "content": prompt
-                        }
-                    ],
-                    Model.Verification.rawResponse
-                )
-                return response
-            except:
-                return sr_text or whisper_text or -2
+            return Model.askModel(
+                conversation=[
+                    {"role": "system", "content": config},
+                    {"role": "user", "content": prompt}
+                ],
+                verification=Model.Verification.rawResponse
+            )
 
         r = sr.Recognizer()
 
@@ -517,37 +497,17 @@ Phrase finale:
         sr_text = _recognize_fast(audio_data)
         print( f"{sr_text=}" )
 
-        if not sr_text:
-            return -1
-
         # =========================
-        # 2. WHISPER (SEULEMENT SI SR OK)
+        # 2. LOCAL WHISPER
         # =========================
-        whisper_result = {"text": ""}
-
-        whisper_thread = threading.Thread(
-            target=_recognize_whisper,
-            args=(audio_data, whisper_result)
-        )
-        whisper_thread.start()
-
-        # ⏱️ attendre un peu Whisper
-        start_wait = time.time()
-        while whisper_thread.is_alive():
-            if time.time() - start_wait > 0.6:
-                break
-            time.sleep(0.01)
-
-        whisper_text = whisper_result["text"]
-        # if not whisper_text:
-        #     return -1
+        whisper_text = _recognize_whisper(audio_data)
         print( f"{whisper_text=}" )
 
         # =========================
         # 3. FUSION
         # =========================
-        if not whisper_text:
-            return sr_text
+        if not sr_text or not whisper_text:
+            return sr_text or whisper_text or -1
 
         return _fuse_with_llm(sr_text, whisper_text)
 
