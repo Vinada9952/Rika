@@ -1,6 +1,5 @@
 - [ ] fix webcam index
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
-- [ ] fix stt with whisper + SpeechRecognition (only SR works) - In Rika.py, it uses omniroute to access whisper, but in the test file, it uses groq with old api system (with groq) so I have to remake the api system either with omniroute/whisper or a local whisper model. Put whisper model in settings
 - [ ] fix fast_called with diagram
 - [ ] Fix vision model
 - [ ] fix websearch
@@ -41,6 +40,7 @@
 
 ---
 
+- [x] fix stt with whisper + SpeechRecognition
 - [x] fix recognizeMusic when already recognize with speaker, no need to do it with mic
 - [x] user's note for ai
 - [x] make GUI
