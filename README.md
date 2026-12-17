@@ -8,7 +8,7 @@ bureau, e-mail, Spotify et une interface Pygame animée.
 ## Fonctionnalités
 
 - Activation par variantes du nom prononcé ou par raccourci clavier
-- Conversations vocales via Whisper/speech-recognition ou saisie texte
+- Conversations vocales via OpenAI Whisper local, speech-recognition ou saisie texte
 - Gestion de l'heure, de la date, des minuteurs, des chronomètres et de la météo
 - Capture et analyse de l'écran ou de la webcam avec Ollama
 - Recherche web DuckDuckGo avec visite et synthèse des pages
@@ -34,8 +34,8 @@ bureau, e-mail, Spotify et une interface Pygame animée.
 - Comptes ou identifiants optionnels : Spotify, Gmail/IMAP ou autre messagerie
 
 Rika utilise notamment Win32, PyAudio/Pyaudiowpatch, Pynput, Pygame,
-speech-recognition, Keyboard et Tkinter. Certaines fonctions sont donc
-spécifiques à Windows.
+speech-recognition, `openai-whisper`, Keyboard et Tkinter. Certaines fonctions
+sont donc spécifiques à Windows.
 
 ## Installation
 
@@ -82,6 +82,11 @@ http://localhost:20128/v1/chat/completions
 ```
 
 Les requêtes utilisent le modèle `auto`.
+
+La transcription vocale utilise le paquet Python
+[`openai-whisper`](https://pypi.org/project/openai-whisper/) localement, avec
+le modèle multilingue `base`. Le modèle est téléchargé au premier usage;
+FFmpeg doit être installé et accessible dans le `PATH`.
 
 ## Configuration
 

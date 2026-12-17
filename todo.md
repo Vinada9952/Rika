@@ -1,6 +1,6 @@
 - [ ] fix webcam index
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
-- [ ] fix stt with whisper + SpeechRecognition (only SR works) - In Rika.py, it uses omniroute to access whisper, but in the test file, it uses groq with old api system (with groq) so I have to remake the api system either with omniroute/whisper or a local whisper model
+- [ ] fix stt with whisper + SpeechRecognition (only SR works) - In Rika.py, it uses omniroute to access whisper, but in the test file, it uses groq with old api system (with groq) so I have to remake the api system either with omniroute/whisper or a local whisper model. Put whisper model in settings
 - [ ] fix fast_called with diagram
 - [ ] Fix vision model
 - [ ] fix websearch
@@ -9,6 +9,8 @@
 ---
 
 - [ ] upload files
+- [ ] add connexion speed test and other system diagnostic
+- [ ] Discord mod
 - [ ] connect to school portal
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
 - [ ] make assistant resume video screenshot or webcam
@@ -18,6 +20,8 @@
 - [ ] getPerformance tool or performance widget
 - [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
 - [ ] make web version
+- [ ] put mic on ui side so that server can focus on llm and tool processing
+- [ ] put camera and screenshot on ui side so that client can actually see stuff
 - [ ] Add alarms
 - [ ] add reminders
 - [ ] web, android mac and linux version
