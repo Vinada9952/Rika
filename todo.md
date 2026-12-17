@@ -9,6 +9,7 @@
 ---
 
 - [ ] upload files
+- [ ] put omniroute server adress in settings
 - [ ] add connexion speed test and other system diagnostic
 - [ ] Discord mod
 - [ ] connect to school portal
