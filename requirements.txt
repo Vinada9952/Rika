@@ -1,12 +1,14 @@
 SpeechRecognition
 duckduckgo-search
+edge-tts>=7.3.0
+openai-whisper
 opencv-python
 pyaudiowpatch
 sounddevice
+numpy<2.5
 pyautogui
 soundfile
 pygrabber
-edge-tts>=7.3.0
 requests
 geocoder
 shazamio
@@ -22,7 +24,6 @@ pynput
 psutil
 pydub
 geopy
-numpy
 Flask
 scipy
 plyer
