@@ -369,16 +369,17 @@ WHISPER_MODEL_LOCK = threading.Lock()
 WHISPER_TRANSCRIPTION_LOCK = threading.Lock()
 LANGUAGE = "fr"
 
-def _get_whisper_model():
-    global WHISPER_MODEL
-    with WHISPER_MODEL_LOCK:
-        if WHISPER_MODEL is None:
-            WHISPER_MODEL = whisper.load_model("base")
-        return WHISPER_MODEL
-
+loadPrint()#c
 
 class Sound:
     def listenSRWhisper() -> str | int:
+        def _get_whisper_model():
+            global WHISPER_MODEL
+            with WHISPER_MODEL_LOCK:
+                if WHISPER_MODEL is None:
+                    WHISPER_MODEL = whisper.load_model("base")
+                return WHISPER_MODEL
+        
         def _recognize_fast(audio_data):
             r = sr.Recognizer()
             try:
@@ -397,7 +398,7 @@ class Sound:
                     tmp_path,
                     language=LANGUAGE,
                     fp16=False,
-                    initial_prompt="Transcription de commandes vocales générales, langage naturel.\nListe de mot de vocabulaire possible : Rika",
+                    initial_prompt=f"Transcription de commandes vocales générales, langage naturel.\nListe de mot de vocabulaire possible : {ASSISTANT_NAME}",
                 )
                 return result["text"].strip()
             except Exception as error:
@@ -420,7 +421,7 @@ class Sound:
             if sr_text == whisper_text:
                 return sr_text
 
-            config = """
+            config = f"""
 Tu corriges une transcription vocale.
 
 IMPORTANT :
@@ -440,7 +441,7 @@ Règles STRICTES :
 - Phrase courte et naturelle
 - Aucune explication
 - Rapproche-toi le plus possible de SR
-- Tu travailles pour la reconnaissance d'un agent IA qui s'appelle Rika
+- Tu travailles pour la reconnaissance d'un agent IA qui s'appelle {ASSISTANT_NAME}
 - Si SR et whisper sont trop différent, priorise la logique de la phrase de SR
 
 Comment travailler :
@@ -459,8 +460,8 @@ Exemples :
 - result : Ceci est un test. // Trop différent, donc on garde la logique de SR
 
 - SR : Richard, envoie une email
-- WHISPER : Rika, envoie un email
-- result : Rika, envoie un email. // Rika est le nom de l'agent IA, donc on garde Whisper
+- WHISPER : {ASSISTANT_NAME}, envoie un email
+- result : {ASSISTANT_NAME}, envoie un email. // {ASSISTANT_NAME} est le nom de l'agent IA, donc on garde Whisper
 """
 
             prompt = f"""
@@ -500,6 +501,10 @@ Phrase finale:
         # =========================
         # 2. LOCAL WHISPER
         # =========================
+        if sr_text == "":
+            return -1
+        if WHISPER_MODEL is None:
+            return sr_text
         whisper_text = _recognize_whisper(audio_data)
         print( f"{whisper_text=}" )
 
@@ -511,7 +516,7 @@ Phrase finale:
 
         return _fuse_with_llm(sr_text, whisper_text)
 
-    def listen( language: str = "fr-FR" ):
+    def listenSR( language: str = "fr-FR" ):
         r = sr.Recognizer()
         with sr.Microphone() as source:
             try:
@@ -954,6 +959,7 @@ AUDIO_DURATION_LIMIT = settings["audio"]["audio-duration-threshold"]
 CONFIRMATION_SOUND = settings["audio"]["confirmation-sound"]
 LISTEN_TIME_LIMIT = settings["audio"]["listen-time-limit"]
 VOICE_VOLUME = settings["audio"]["voice-volume"]
+WHISPER_MODEL = settings["audio"]["whisper-model"]
 
 loadPrint()#c
 
@@ -1976,7 +1982,7 @@ def checkAudioCall():
         if not called:
             print( "..." )
             # question = Sound.listen()
-            question = Sound.listenSRWhisper()
+            question = Sound.listenSR()
 
             if type( question ) == str:
                 formatted = question.translate( str.maketrans( '', '', poncuation ) )
