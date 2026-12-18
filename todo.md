@@ -4,14 +4,14 @@
 - [ ] Fix vision model
 - [ ] fix websearch
 - [ ] fix notUnderstand
+- [ ] fix createChart
 
 ---
 
 - [ ] upload files
-- [ ] Whisper model choice in settings and setup
 - [ ] put omniroute server adress in settings
 - [ ] add connexion speed test and other system diagnostic
-- [ ] Discord mod
+- [ ] Discord bot
 - [ ] connect to school portal
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
 - [ ] make assistant resume video screenshot or webcam
@@ -30,7 +30,7 @@
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
 - [ ] just remove no-wifi support because it is too buggy and slow
 - [ ] Play music on phone
-- [ ] API for tools and other scripts
+- [ ] Rika API for tools and other scripts
 - [ ] script to update settings
 - [ ] installer script
 - [ ] add sound/image indicator when user can speak
@@ -41,6 +41,7 @@
 
 ---
 
+- [x] Whisper model choice in settings and setup
 - [x] fix stt with whisper + SpeechRecognition
 - [x] fix recognizeMusic when already recognize with speaker, no need to do it with mic
 - [x] user's note for ai
