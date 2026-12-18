@@ -1,4 +1,5 @@
 import os
+os.system( "pip install -r requirements.txt" )
 import json
 import speech_recognition as sr
 
@@ -81,7 +82,7 @@ Json.write(
 with open( "./assets/usernote.txt", 'w' ) as f:
     f.write( "" )
 
-api_key = input( "Clé API omniroute (Vous pouvez la configurer en lançant/installant omniroute https://github.com/diegosouzapw/OmniRoute) : " )
+api_key = input( "Clé API omniroute (Vous pouvez la configurer en lançant/installant omniroute https://github.com/diegosouzapw/OmniRoute/npm install omniroute) : " )
 name = input( "Votre nom : " )
 user = input( "Votre email : " )
 
@@ -195,7 +196,7 @@ else:
     spotify_secret = None
 
 base_settings = {
-    "assistant-name": "Rika",
+    "assistant-name": assistant_name,
     "api": {
         "api-key": api_key,
         "max-api-retries": 10
@@ -245,7 +246,9 @@ base_settings = {
                 "~/Desktop",
                 "~/Documents"
             ],
-            "normal": []
+            "normal": [
+                "C:/XboxGames"
+            ]
         }
     },
     "email": {
