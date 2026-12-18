@@ -269,7 +269,8 @@ base_settings = {
     "server": {
         "url": None,
         "set-conversation": "setConversation",
-        "get-conversation": "getConversation"
+        "get-conversation": "getConversation",
+        "omniroute": "http://localhost:20128"
     },
     "gui":{
         "color": [ 3, 232, 252 ],

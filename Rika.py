@@ -1116,6 +1116,7 @@ loadPrint()#c
 SERVER_URL = settings["server"]["url"]
 SET_CONVERSATION = settings["server"]["set-conversation"]
 GET_CONVERSATION = settings["server"]["get-conversation"]
+OMNIROUTE_SERVER = settings["server"]["omniroute"]
 
 loadPrint()#c
 
@@ -2039,7 +2040,7 @@ class Model:
         # if WIFI:
         for i in range( MAX_RETRIES ):
             response = requests.post(
-                "http://localhost:20128/v1/chat/completions",
+                f"{OMNIROUTE_SERVER}/v1/chat/completions",
                 headers={
                     "Authorization": f"Bearer {OMNIROUTE_API_KEY}",
                     "Content-Type": "application/json"
