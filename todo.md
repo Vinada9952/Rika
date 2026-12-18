@@ -9,8 +9,6 @@
 ---
 
 - [ ] upload files
-- [ ] use faster whisper small for STT
-- [ ] put omniroute server adress in settings
 - [ ] add connexion speed test and other system diagnostic
 - [ ] Discord bot
 - [ ] connect to school portal
@@ -42,6 +40,8 @@
 
 ---
 
+- [x] use faster whisper small for STT
+- [x] put omniroute server adress in settings
 - [x] Whisper model choice in settings and setup
 - [x] fix stt with whisper + SpeechRecognition
 - [x] fix recognizeMusic when already recognize with speaker, no need to do it with mic
