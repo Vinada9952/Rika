@@ -174,6 +174,10 @@ if ask == 'o':
         whisper_model = "large"
     elif whisper_model == '6':
         whisper_model = "turbo"
+
+    ask = getYesNoInput( "Voulez-vous utiliser faster whisper au lieu de whisper ? (o/n) : ", "choix invalide", ['o', 'n'] )
+    if ask == 'o':
+        whisper_model = "fw-" + whisper_model
 else:
     whisper_model = None
 

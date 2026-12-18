@@ -1,3 +1,4 @@
+pydubfaster_whisper
 SpeechRecognition
 duckduckgo-search
 edge-tts>=7.3.0
@@ -22,7 +23,6 @@ pygame
 ollama
 pynput
 psutil
-pydub
 geopy
 Flask
 scipy

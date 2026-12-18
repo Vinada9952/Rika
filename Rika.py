@@ -36,7 +36,6 @@ import datetime
 import win32con
 import win32api
 import win32gui
-import whisper
 import asyncio
 import win32ui
 import smtplib
@@ -364,7 +363,8 @@ loadPrint()#c
 
 pygame.mixer.init()
 sound_mutex = threading.Lock()
-WHISPER_MODEL = None
+WHISPER_MODEL_INSTANCE = None
+WHISPER_MODEL_DEVICE = None
 WHISPER_MODEL_LOCK = threading.Lock()
 WHISPER_TRANSCRIPTION_LOCK = threading.Lock()
 LANGUAGE = "fr"
@@ -374,11 +374,68 @@ loadPrint()#c
 class Sound:
     def listenSRWhisper() -> str | int:
         def _get_whisper_model():
-            global WHISPER_MODEL
+            global WHISPER_MODEL_INSTANCE, WHISPER_MODEL_DEVICE
             with WHISPER_MODEL_LOCK:
-                if WHISPER_MODEL is None:
-                    WHISPER_MODEL = whisper.load_model("base")
-                return WHISPER_MODEL
+                if WHISPER_MODEL_INSTANCE is None:
+                    model_name = WHISPER_MODEL
+                    if not isinstance(model_name, str) or not model_name.strip():
+                        raise ValueError("Le nom du modèle Whisper configuré est invalide.")
+
+                    if model_name.lower().startswith("fw-"):
+                        model_name = model_name[3:]
+                        if not model_name:
+                            raise ValueError(
+                                "Le nom du modèle Faster-Whisper après « fw- » est vide."
+                            )
+
+                        from faster_whisper import WhisperModel
+
+                        device = os.environ.get("WHISPER_DEVICE", "auto").lower()
+                        if device == "auto":
+                            try:
+                                import ctranslate2
+
+                                device = (
+                                    "cuda"
+                                    if ctranslate2.get_cuda_device_count() > 0
+                                    else "cpu"
+                                )
+                            except Exception as error:
+                                print(
+                                    "Détection CUDA impossible pour Faster-Whisper "
+                                    f"({error}); utilisation du CPU."
+                                )
+                                device = "cpu"
+                        elif device not in ("cpu", "cuda"):
+                            raise ValueError(
+                                "WHISPER_DEVICE doit être « auto », « cpu » ou « cuda »."
+                            )
+
+                        compute_type = os.environ.get(
+                            "FASTER_WHISPER_COMPUTE_TYPE",
+                            "float16" if device == "cuda" else "int8",
+                        )
+                        try:
+                            WHISPER_MODEL_INSTANCE = WhisperModel(
+                                model_name, device=device, compute_type=compute_type
+                            )
+                        except Exception as error:
+                            if device != "cuda":
+                                raise
+                            print(
+                                "Faster-Whisper GPU indisponible "
+                                f"({error}); repli sur CPU/int8."
+                            )
+                            device = "cpu"
+                            WHISPER_MODEL_INSTANCE = WhisperModel(
+                                model_name, device=device, compute_type="int8"
+                            )
+                        WHISPER_MODEL_DEVICE = device
+                    else:
+                        import whisper
+
+                        WHISPER_MODEL_INSTANCE = whisper.load_model(model_name)
+                return WHISPER_MODEL_INSTANCE
         
         def _recognize_fast(audio_data):
             r = sr.Recognizer()
@@ -390,6 +447,45 @@ class Sound:
         def _recognize_whisper(audio_data):
             tmp_path = None
             try:
+                if isinstance(WHISPER_MODEL, str) and WHISPER_MODEL.lower().startswith("fw-"):
+                    audio = np.frombuffer(
+                        audio_data.get_raw_data(convert_rate=16_000, convert_width=2),
+                        dtype="<i2",
+                    ).astype(np.float32) / 32768.0
+                    model = _get_whisper_model()
+                    prompt = (
+                        "Transcription de commandes vocales générales, langage naturel.\n"
+                        f"Liste de mot de vocabulaire possible : {ASSISTANT_NAME}"
+                    )
+                    try:
+                        segments, _ = model.transcribe(
+                            audio, language=LANGUAGE, initial_prompt=prompt
+                        )
+                        return " ".join(
+                            segment.text.strip() for segment in segments
+                        ).strip()
+                    except Exception as error:
+                        global WHISPER_MODEL_INSTANCE, WHISPER_MODEL_DEVICE
+                        if WHISPER_MODEL_DEVICE != "cuda":
+                            raise
+                        print(
+                            "Faster-Whisper GPU indisponible "
+                            f"({error}); nouvel essai sur CPU/int8."
+                        )
+                        from faster_whisper import WhisperModel
+
+                        model_name = WHISPER_MODEL[3:]
+                        WHISPER_MODEL_INSTANCE = WhisperModel(
+                            model_name, device="cpu", compute_type="int8"
+                        )
+                        WHISPER_MODEL_DEVICE = "cpu"
+                        segments, _ = WHISPER_MODEL_INSTANCE.transcribe(
+                            audio, language=LANGUAGE, initial_prompt=prompt
+                        )
+                        return " ".join(
+                            segment.text.strip() for segment in segments
+                        ).strip()
+
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
                     tmp.write(audio_data.get_wav_data())
                     tmp_path = tmp.name
