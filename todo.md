@@ -24,6 +24,7 @@
 - [ ] put camera and screenshot on ui side so that client can actually see stuff
 - [ ] Add alarms
 - [ ] add reminders
+- [ ] connect framextv.xyz
 - [ ] web, android mac and linux version
 - [ ] user can choose language
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
