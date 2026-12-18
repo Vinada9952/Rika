@@ -101,10 +101,10 @@ if ask == 'o':
     calibration = 0
     while True:
         print( "Dites le nom de l'agent dans votre microphone..." )
-        listen = listen()
+        listened = listen()
         print( "patientez..." )
-        if listen not in call_names:
-            call_names.append( listen )
+        if listened not in call_names:
+            call_names.append( listened )
         else:
             calibration += 1
         if calibration == 5:
@@ -144,6 +144,38 @@ else:
         "lucas"
     ]
 
+ask = getYesNoInput( "Voulez vous utiliser un modèle Whisper ? (o/n) : ", "choix invalide", ['o', 'n'] )
+if ask == 'o':
+    whisper_model = getYesNoInput(
+        """Choisissez un modèle Whisper :
+0. aucun
+1. tiny
+2. base
+3. small
+4. medium
+5. large
+6. turbo
+> """,
+        "choix invalide",
+        ['0', '1', '2', '3', '4', '5', '6']
+    )
+    if whisper_model == '0':
+        whisper_model = None
+    elif whisper_model == '1':
+        whisper_model = "tiny"
+    elif whisper_model == '2':
+        whisper_model = "base"
+    elif whisper_model == '3':
+        whisper_model = "small"
+    elif whisper_model == '4':
+        whisper_model = "medium"
+    elif whisper_model == '5':
+        whisper_model = "large"
+    elif whisper_model == '6':
+        whisper_model = "turbo"
+else:
+    whisper_model = None
+
 ask = getYesNoInput( "Voulez vous mettre un email pour l'agent ? (o/n) : ", "choix invalide", ['o', 'n'] )
 if ask.lower() == 'o':
     email = input( "Email de L'agent : " )
@@ -178,7 +210,8 @@ base_settings = {
         "voice": "fr-CA-SylvieNeural",
         "listen-time-limit": 20,
         "confirmation-sound": "./assets/default/rescopicsound-ui-alert-menu-modern-interface-confirm-small-230482.mp3",
-        "voice-volume": 1
+        "voice-volume": 1,
+        "whisper-model": whisper_model
     },
     "directories": {
         "cache": {
