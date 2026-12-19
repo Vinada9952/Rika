@@ -2234,7 +2234,7 @@ class Model:
         
         return response.json()["choices"][0]["message"]["content"]
 
-    def askVisionModel(image: str, prompt: str, model: str = "qwen3.6") -> str:
+    def askVisionModel(image: str, prompt: str, model: str = "molmoweb2") -> str:
 
         try:
             response = ollama.chat(
