@@ -26,3 +26,4 @@ debugging_tool.py
 usernote.txt
 script.py
 **/hide/
+*.bak
