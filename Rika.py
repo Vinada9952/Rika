@@ -6,6 +6,8 @@ from email.utils import parsedate_to_datetime
 from spotipy.oauth2 import SpotifyOAuth
 from email.header import decode_header
 from email.mime.text import MIMEText
+from tkinter import font as tkfont
+from PIL import Image, ImageChops
 from json import JSONDecodeError
 from groq import BadRequestError
 from groq import APIStatusError
@@ -15,9 +17,9 @@ from typing import List, Dict
 from bs4 import BeautifulSoup
 from shazamio import Shazam
 from tkinter import font
+import pywintypes
 import soundfile as sf
 import win32clipboard
-from PIL import Image
 from groq import Groq
 from ddgs import DDGS
 import pyaudiowpatch
@@ -27,6 +29,7 @@ import webbrowser
 import statistics
 import subprocess
 import threading
+import traceback
 import tempfile
 import requests
 import edge_tts
@@ -36,6 +39,7 @@ import datetime
 import win32con
 import win32api
 import win32gui
+import colorsys
 import asyncio
 import win32ui
 import smtplib
@@ -48,6 +52,7 @@ import base64
 import pygame
 import random
 import socket
+import queue
 import email
 import glob
 import json
@@ -59,6 +64,7 @@ import mss
 import io
 import re
 import os
+import gc
 
 print( "Starting GUI..." )
 
@@ -1696,7 +1702,7 @@ loadPrint()#c
 #                     "type": {
 #                         "type": "string",
 #                         "description": "Type de diagramme: bandChart, pieChart, lineChart ou boxChart.",
-#                         "enum": ["barChart", "pieChart", "lineChart", "boxChart"]
+#                         "enum": ["bandChart", "pieChart", "lineChart", "boxChart"]
 #                     },
 #                     "title": {
 #                         "type": "string",
@@ -2724,1486 +2730,1141 @@ def _record_stream_callback(frames_holder: list, num_chunks_target: int, done_ev
 
 loadPrint()#c
 
-def bandChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100):
+def rgb_hex(rgb):
+    return '#{:02x}{:02x}{:02x}'.format(*[max(0, min(255, int(c))) for c in rgb])
+
+THEME_HEX = rgb_hex(THEME_COLOR)
+TC_DARK = rgb_hex(tuple(int(c * 0.4) for c in THEME_COLOR))
+TC_MED = rgb_hex(tuple(int(c * 0.12) for c in THEME_COLOR))
+
+
+# ── Utilitaires ─────────────────────────────────────────────────────────
+def nice_scale(vmin, vmax, ticks=5):
     """
-    Crée et affiche un diagramme en barres interactif.
-    La taille s'adapte automatiquement au nombre de barres et à la longueur des labels.
-    Non-bloquant : s'exécute dans un thread séparé et retourne immédiatement.
+    Échelle « propre » (pas de 1, 2, 2.5, 5 x 10^k) qui englobe [vmin, vmax].
+    Retourne (bas, haut, pas). Fonctionne avec des valeurs négatives ou égales.
+    """
+    if vmax < vmin:
+        vmin, vmax = vmax, vmin
+    if vmax == vmin:
+        vmax = vmin + (abs(vmin) or 1.0)
+    raw = (vmax - vmin) / ticks
+    mag = 10 ** math.floor(math.log10(raw))
+    step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw * (1 - 1e-9))
+    lo = math.floor(vmin / step + 1e-9) * step
+    hi = math.ceil(vmax / step - 1e-9) * step
+    return lo, hi, step
 
-    Raccourcis clavier (widget en focus) :
-        Ctrl+C  -> copie une capture PNG transparent dans le presse-papiers
-        Ctrl+X  -> idem + ferme le widget
+
+def tick_values(lo, hi, step):
+    n = int(round((hi - lo) / step))
+    return [lo + i * step for i in range(n + 1)]
+
+
+def fmt_tick(v, step):
+    """Formate une graduation avec juste assez de décimales pour le pas donné."""
+    d = 0
+    while d < 6 and abs(step * 10 ** d - round(step * 10 ** d)) > 1e-9 * max(1.0, step * 10 ** d):
+        d += 1
+    s = f"{v:.{d}f}"
+    if float(s) == 0:
+        s = s.lstrip('-')
+    return s
+
+
+def fmt_value(v):
+    """Valeur affichée sur un point / une barre : 164 -> '164', 12.5 -> '12.5'."""
+    s = f"{v:.2f}".rstrip('0').rstrip('.')
+    return '0' if s in ('', '-0') else s
+
+
+def _hard_break(font, word, max_w):
+    chunks, cur = [], ''
+    for ch in word:
+        if cur and font.measure(cur + ch) > max_w:
+            chunks.append(cur)
+            cur = ch
+        else:
+            cur += ch
+    chunks.append(cur)
+    return chunks
+
+
+def wrap_text(font, text, max_w):
+    """Coupe un texte en lignes de largeur <= max_w (pixels), mot par mot."""
+    lines = []
+    for para in str(text).split('\n'):
+        cur = ''
+        for word in para.split(' '):
+            if font.measure(word) > max_w:                 # mot plus large que la limite
+                if cur:
+                    lines.append(cur)
+                chunks = _hard_break(font, word, max_w)
+                lines.extend(chunks[:-1])
+                cur = chunks[-1]
+                continue
+            cand = f"{cur} {word}" if cur else word
+            if cur and font.measure(cand) > max_w:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = cand
+        lines.append(cur)
+    return lines
+
+
+# ── Fenêtre flottante de base ────────────────────────────────────────────
+class DiagramWindow:
+    """
+    Fenêtre flottante. Les sous-classes implémentent :
+        layout()      -> (largeur, hauteur)   ; self.fonts est déjà disponible
+        draw()        -> crée les éléments du canvas (état initial, avant animation)
+        update(p)     -> place les éléments pour une progression p dans [0, 1]
     """
 
-    def _run():
-        # ── Calcul automatique des dimensions ────────────────────────────────
-        # Fenêtre temporaire pour mesurer les polices avant de créer le widget
-        _tmp        = tk.Tk()
-        _tmp.withdraw()
-        _label_font = font.Font(family='Helvetica', size=10)
-        _title_font = font.Font(family='Helvetica', size=14, weight='bold')
+    TITLE_BAR_H = 24
+    ANIM_DELAY_MS = 16
+    ANIM_EASE = 0.08
+    ANIM_START_MS = 200
+    KEY_TOLERANCE = 15          # pixels <= à cette valeur -> transparents dans le PNG
 
-        max_label_w = max(_label_font.measure(str(k)) for k in data.keys())
-        title_w     = _title_font.measure(title)
-        max_val_tmp = max(data.values())
-        y_max_tmp   = (int(max_val_tmp * 2) + 1) / 2.0
-        grad_w      = max(_label_font.measure(f"{i * y_max_tmp / 5:.2f}") for i in range(6))
-        _tmp.destroy()
+    def __init__(self, title, x_pos=100, y_pos=100, exit_on_close=False, on_close=None):
+        self.title = title
+        self.x_pos, self.y_pos = x_pos, y_pos
+        self.exit_on_close = exit_on_close
+        self.on_close = on_close
 
-        TITLE_BAR_H   = 24
-        MARGIN_LEFT   = int(grad_w) + 30
-        MARGIN_RIGHT  = 20
-        MARGIN_TOP    = 60 + TITLE_BAR_H
-        MARGIN_BOTTOM = max(50, int(max_label_w) + 20)
+        self.closed = threading.Event()     # posé quand le diagramme a disparu
+        self._closing = False
+        self._ui_queue = queue.SimpleQueue()    # demandes venant d'autres threads
+        self._anim_job = None
+        self._progress = 0.0
+        self._drag = {"x": 0, "y": 0, "on": False}
+        self.ghost = self.root = self.canvas = None
 
-        # Largeur par barre : basée sur le label le plus long, entre 60 et 120 px
-        BAR_SLOT = max(60, min(120, int(max_label_w) + 20))
-        chart_w  = BAR_SLOT * len(data)
-        chart_w  = max(chart_w, int(title_w) + 40)
+        self._thread = threading.Thread(target=self._thread_main,
+                                        name=f"diagram-{title}", daemon=True)
+        self._thread.start()
 
-        WIN_W = MARGIN_LEFT + chart_w + MARGIN_RIGHT
-        WIN_H = 420
+    # ── API publique ─────────────────────────────────────────────────────────
+    @property
+    def is_open(self):
+        return not self.closed.is_set()
 
-        # ── Fenêtre fantôme (porte l'icône taskbar) ───────────────────────────
-        # overrideredirect supprime l'icône taskbar ET bloque ImageGrab.
-        # Solution : une fenêtre parent native (avec décoration) minuscule,
-        # cachée hors écran, qui porte le titre et l'icône dans la taskbar.
-        ghost = tk.Tk()
-        ghost.title(title)
-        ghost.geometry(f"1x1+-32000+-32000")   # hors écran
-        ghost.resizable(False, False)
-        # On la rend invisible visuellement mais elle reste dans la taskbar
-        ghost.attributes('-alpha', 0.01)        # quasi transparent
-        ghost.configure(bg='black')
+    def wait(self, timeout=None):
+        """
+        Bloque jusqu'à la disparition du diagramme (X, Ctrl+X, barre des tâches...).
+        Retourne True si le diagramme est fermé, False si le timeout est écoulé.
+        L'attente se fait par petits pas pour rester interruptible par Ctrl+C.
+        """
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while not self.closed.wait(0.2):
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
+        return True
 
-        # ── Fenêtre principale (widget flottant) ──────────────────────────────
-        root = tk.Toplevel(ghost)
-        root.title(title)
-        root.geometry(f"{WIN_W}x{WIN_H}+{x_pos}+{y_pos}")
-        root.configure(bg='black')
-        root.overrideredirect(True)
-        root.transient(ghost)   # lie les deux fenêtres
+    def close(self):
+        """
+        Ferme le diagramme (utilisable depuis n'importe quel thread).
+        Aucun appel Tk inter-threads : la demande est déposée dans une file que le
+        thread du diagramme consulte toutes les 50 ms (les appels directs à Tk depuis
+        un autre thread peuvent rester bloqués quand plusieurs fenêtres se succèdent).
+        """
+        if not self.closed.is_set():
+            self._post(self._do_close)
 
-        # ── Drag ─────────────────────────────────────────────────────────────
-        drag_state = {"x": 0, "y": 0, "dragging": False}
+    def _post(self, fn):
+        """Exécute fn() dans le thread Tk du diagramme."""
+        self._ui_queue.put(fn)
 
-        def on_drag_start(event):
-            drag_state["x"] = event.x_root
-            drag_state["y"] = event.y_root
-            drag_state["dragging"] = True
-
-        def on_drag_motion(event):
-            if not drag_state["dragging"]:
-                return
-            dx = event.x_root - drag_state["x"]
-            dy = event.y_root - drag_state["y"]
-            drag_state["x"] = event.x_root
-            drag_state["y"] = event.y_root
-            root.geometry(f"+{root.winfo_x() + dx}+{root.winfo_y() + dy}")
-
-        def on_drag_stop(event):
-            drag_state["dragging"] = False
-
-        # ── Win32 : transparence couleur-clé ──────────────────────────────────
-        root.update_idletasks()
-        hwnd = root.winfo_id()
-        ghost_hwnd = ghost.winfo_id()
-
-        if sys.platform.startswith('win'):
-            # Fenêtre principale : transparence + toolwindow (pas dans taskbar)
-            style_ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-            style_ex = (style_ex | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW) \
-                       & ~win32con.WS_EX_APPWINDOW
-            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, style_ex)
-            win32gui.SetLayeredWindowAttributes(
-                hwnd, win32api.RGB(0, 0, 0), 0, win32con.LWA_COLORKEY
-            )
-
-            # Fenêtre fantôme : forcer APPWINDOW pour avoir l'icône taskbar
-            ghost_style = win32gui.GetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE)
-            ghost_style = (ghost_style | win32con.WS_EX_APPWINDOW) \
-                          & ~win32con.WS_EX_TOOLWINDOW
-            win32gui.SetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE, ghost_style)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_HIDE)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_SHOW)
-
-        def bring_to_front(event=None):
-            """Remet le widget au premier plan (clic sur icône taskbar)."""
+    def _poll_ui(self):
+        while True:
             try:
-                root.lift()
-                root.focus_force()
-                win32gui.SetWindowPos(
-                    hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
-                    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
-                )
+                fn = self._ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fn()
+            except Exception:
+                traceback.print_exc()
+        if not self._closing:
+            self.ghost.after(50, self._poll_ui)
+
+    # ── À surcharger ─────────────────────────────────────────────────────────
+    def layout(self):
+        raise NotImplementedError
+
+    def draw(self):
+        raise NotImplementedError
+
+    def update(self, p):
+        raise NotImplementedError
+
+    # ── Thread Tk ────────────────────────────────────────────────────────────
+    def _thread_main(self):
+        try:
+            self._build()
+            self.ghost.mainloop()
+        except Exception:
+            traceback.print_exc()
+        finally:
+            self._do_close()            # no-op si déjà fermé
+            self._release()
+            self._finish()
+
+    def _release(self):
+        """
+        Libère les objets Tk DANS le thread qui les a créés. Sinon ils seraient détruits
+        plus tard par un autre thread (ex. le thread principal) et Python planterait avec
+        « Tcl_AsyncDelete: async handler deleted by the wrong thread ».
+        """
+        self.ghost = self.root = self.canvas = None
+        self.fonts = {}
+        gc.collect()
+
+    def _finish(self):
+        """Appelé une seule fois, quand la fenêtre a définitivement disparu."""
+        if self.closed.is_set():
+            return
+        self.closed.set()
+        if self.on_close:
+            try:
+                self.on_close()
+            except Exception:
+                traceback.print_exc()
+        if self.exit_on_close:
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+            finally:
+                os._exit(0)
+
+    def _do_close(self):
+        if self._closing:
+            return
+        self._closing = True
+        if self._anim_job is not None and self.root is not None:
+            try:
+                self.root.after_cancel(self._anim_job)
+            except Exception:
+                pass
+        for w in (self.root, self.ghost):
+            try:
+                if w is not None:
+                    w.destroy()
             except Exception:
                 pass
 
-        # Clic sur l'icône taskbar -> ghost reçoit <Map> ou <FocusIn>
-        ghost.bind("<Map>", bring_to_front)
-        ghost.bind("<FocusIn>", bring_to_front)
+    def _on_destroy(self, event):
+        # Destruction externe de l'une des deux fenêtres -> tout s'arrête.
+        if event.widget is self.root or event.widget is self.ghost:
+            self._do_close()
 
-        def close_all():
-            root.destroy()
-            ghost.destroy()
+    # ── Construction ─────────────────────────────────────────────────────────
+    def _build(self):
+        # Fenêtre fantôme : porte l'icône de la barre des tâches
+        # (overrideredirect supprime l'icône et bloque la capture).
+        g = self.ghost = tk.Tk()
+        g.title(self.title)
+        g.geometry("1x1+-32000+-32000")
+        g.resizable(False, False)
+        g.attributes('-alpha', 0.01)
+        g.configure(bg='black')
+        g.protocol("WM_DELETE_WINDOW", self._do_close)
+        g.bind("<Destroy>", self._on_destroy)
 
-        # ── Canvas ────────────────────────────────────────────────────────────
-        canvas = tk.Canvas(root, width=WIN_W, height=WIN_H, bg='black', highlightthickness=0)
-        canvas.pack(fill='both', expand=True)
+        # root=g est indispensable : sans lui, avec plusieurs diagrammes ouverts,
+        # les polices seraient créées dans l'interpréteur Tk d'un autre diagramme.
+        self.fonts = {
+            'title':    tkfont.Font(root=g, family='Helvetica', size=14, weight='bold'),
+            'label':    tkfont.Font(root=g, family='Helvetica', size=10),
+            'small':    tkfont.Font(root=g, family='Helvetica', size=8),
+            'bar':      tkfont.Font(root=g, family='Helvetica', size=9),
+            'bar_bold': tkfont.Font(root=g, family='Helvetica', size=9, weight='bold'),
+        }
 
-        # ── Barre de titre (drag handle) ──────────────────────────────────────
-        TITLE_BAR_H = 24
-        title_bar = canvas.create_rectangle(
-            0, 0, WIN_W, TITLE_BAR_H,
-            fill='#1a1a1a', outline='#333333', width=1
-        )
-        title_bar_label = canvas.create_text(
-            WIN_W / 2, TITLE_BAR_H / 2,
-            text=title, fill="#AAAAAA",
-            font=font.Font(family='Helvetica', size=9)
-        )
+        self.W, self.H = (int(math.ceil(v)) for v in self.layout())
 
-        for item in (title_bar, title_bar_label):
-            canvas.tag_bind(item, "<ButtonPress-1>",  on_drag_start)
-            canvas.tag_bind(item, "<B1-Motion>",       on_drag_motion)
-            canvas.tag_bind(item, "<ButtonRelease-1>", on_drag_stop)
+        r = self.root = tk.Toplevel(g)
+        r.title(self.title)
+        r.geometry(f"{self.W}x{self.H}+{self.x_pos}+{self.y_pos}")
+        r.configure(bg='black')
+        r.overrideredirect(True)
+        r.transient(g)
+        r.protocol("WM_DELETE_WINDOW", self._do_close)
+        r.bind("<Destroy>", self._on_destroy)
 
-        # ── Bouton X ──────────────────────────────────────────────────────────
-        CLOSE_SIZE = 18
-        CLOSE_X    = WIN_W - CLOSE_SIZE - 4
-        CLOSE_Y    = 3
-        close_btn  = canvas.create_rectangle(
-            CLOSE_X, CLOSE_Y,
-            CLOSE_X + CLOSE_SIZE, CLOSE_Y + CLOSE_SIZE,
-            fill='#cc3333', outline='', width=0
-        )
-        canvas.create_text(
-            CLOSE_X + CLOSE_SIZE / 2, CLOSE_Y + CLOSE_SIZE / 2,
-            text="X", fill="white",
-            font=font.Font(family='Helvetica', size=9, weight='bold')
-        )
+        # Win32 : transparence couleur-clé + icône taskbar sur la fenêtre fantôme
+        r.update_idletasks()
+        self._hwnd = r.winfo_id()
+        ghost_hwnd = g.winfo_id()
 
-        def on_click(event):
-            if (CLOSE_X <= event.x <= CLOSE_X + CLOSE_SIZE and
-                    CLOSE_Y <= event.y <= CLOSE_Y + CLOSE_SIZE):
-                close_all()
+        sx = win32gui.GetWindowLong(self._hwnd, win32con.GWL_EXSTYLE)
+        sx = (sx | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW) & ~win32con.WS_EX_APPWINDOW
+        win32gui.SetWindowLong(self._hwnd, win32con.GWL_EXSTYLE, sx)
+        win32gui.SetLayeredWindowAttributes(
+            self._hwnd, win32api.RGB(0, 0, 0), 0, win32con.LWA_COLORKEY)
 
-        def on_hover(event):
-            inside = (CLOSE_X <= event.x <= CLOSE_X + CLOSE_SIZE and
-                      CLOSE_Y <= event.y <= CLOSE_Y + CLOSE_SIZE)
-            canvas.itemconfig(close_btn, fill='#ff5555' if inside else '#cc3333')
+        gx = win32gui.GetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE)
+        gx = (gx | win32con.WS_EX_APPWINDOW) & ~win32con.WS_EX_TOOLWINDOW
+        win32gui.SetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE, gx)
+        win32gui.ShowWindow(ghost_hwnd, win32con.SW_HIDE)
+        win32gui.ShowWindow(ghost_hwnd, win32con.SW_SHOW)
 
-        canvas.bind("<ButtonPress-1>", on_click)
-        canvas.bind("<Motion>", on_hover)
+        # Clic sur l'icône de la barre des tâches -> la fantôme reçoit <Map>/<FocusIn>
+        g.bind("<Map>", self._bring_to_front)
+        g.bind("<FocusIn>", self._bring_to_front)
 
-        # ── Marges graphique (déjà calculées plus haut) ───────────────────────
-        chart_width  = WIN_W - MARGIN_LEFT - MARGIN_RIGHT
-        chart_height = WIN_H - MARGIN_TOP  - MARGIN_BOTTOM
+        # Canvas + « chrome » (barre de titre, bouton X)
+        c = self.canvas = tk.Canvas(r, width=self.W, height=self.H,
+                                    bg='black', highlightthickness=0)
+        c.pack(fill='both', expand=True)
+        self._build_chrome()
 
-        canvas.create_line(MARGIN_LEFT, MARGIN_TOP,
-                           MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
-        canvas.create_line(MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           WIN_W - MARGIN_RIGHT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
+        # Contenu propre au type de diagramme
+        self.draw()
+        self.update(0.0)
 
-        title_font    = font.Font(family='Helvetica', size=14, weight='bold')
-        label_font    = font.Font(family='Helvetica', size=10)
-        chart_title_y = TITLE_BAR_H + (MARGIN_TOP - TITLE_BAR_H) / 2
+        # Raccourcis (sur les deux fenêtres : selon celle qui a le focus)
+        for w in (r, g):
+            w.bind("<Control-c>", self._on_ctrl_c)
+            w.bind("<Control-x>", self._on_ctrl_x)
 
-        canvas.create_text(WIN_W / 2, chart_title_y,
-                           text=title, fill="#FFFFFF", font=title_font)
-        canvas.create_text(WIN_W / 2, WIN_H - MARGIN_BOTTOM / 3,
-                           text=title_x_axis, fill="#FFFFFF", font=label_font)
-        canvas.create_text(MARGIN_LEFT / 3, WIN_H / 2,
-                           text=title_y_axis, fill="#FFFFFF", font=label_font, angle=90)
+        g.after(50, self._poll_ui)
+        r.after(self.ANIM_START_MS, self._tick)
 
-        max_val = max(data.values())
-        y_max   = (int(max_val * 2) + 1) / 2.0
-        step    = y_max / 5
-        for i in range(6):
-            y_val = i * step
-            y = MARGIN_TOP + chart_height - (y_val / y_max) * chart_height
-            canvas.create_line(MARGIN_LEFT - 5, y, MARGIN_LEFT, y, fill="#FFFFFF", width=1)
-            canvas.create_text(MARGIN_LEFT - 10, y,
-                               text=f"{y_val:.2f}", fill="#FFFFFF",
-                               font=label_font, anchor='e')
+    def _build_chrome(self):
+        c, W, TB = self.canvas, self.W, self.TITLE_BAR_H
+        bar = c.create_rectangle(0, 0, W, TB, fill='#1a1a1a', outline='#333333', width=1)
+        lbl = c.create_text(W / 2, TB / 2, text=self.title, fill="#AAAAAA", font=self.fonts['bar'])
+        for item in (bar, lbl):
+            c.tag_bind(item, "<ButtonPress-1>", self._drag_start)
+            c.tag_bind(item, "<B1-Motion>", self._drag_motion)
+            c.tag_bind(item, "<ButtonRelease-1>", self._drag_stop)
 
-        # ── Barres ────────────────────────────────────────────────────────────
-        num_bars    = len(data)
-        bar_spacing = BAR_SLOT          # 1 slot par barre, déjà calculé
-        bar_width   = bar_spacing * 0.6
-        bars        = []
+        self._cs = 18
+        self._cx = W - self._cs - 4
+        self._cy = 3
+        self._close_btn = c.create_rectangle(
+            self._cx, self._cy, self._cx + self._cs, self._cy + self._cs,
+            fill='#cc3333', outline='', width=0)
+        c.create_text(self._cx + self._cs / 2, self._cy + self._cs / 2,
+                      text="X", fill="white", font=self.fonts['bar_bold'])
+        c.bind("<ButtonPress-1>", self._on_press)
+        c.bind("<Motion>", self._on_hover)
 
-        for idx, (label, value) in enumerate(data.items()):
-            x_center = MARGIN_LEFT + bar_spacing * (idx + 0.5)
-            x0, x1   = x_center - bar_width / 2, x_center + bar_width / 2
-            rect_id  = canvas.create_rectangle(
-                x0, WIN_H - MARGIN_BOTTOM,
-                x1, WIN_H - MARGIN_BOTTOM,
-                fill='#{:02x}{:02x}{:02x}'.format(*THEME_COLOR),
-                width=0
-            )
-            bars.append((rect_id, value))
-            canvas.create_text(x_center, WIN_H - MARGIN_BOTTOM + 15,
-                               text=label, fill="#FFFFFF",
-                               font=label_font, anchor='n')
+    # ── Interactions ─────────────────────────────────────────────────────────
+    def _in_close_btn(self, e):
+        return (self._cx <= e.x <= self._cx + self._cs and
+                self._cy <= e.y <= self._cy + self._cs)
 
-        # ── Capture PNG transparent via PrintWindow (Win32) ──────────────────
-        def capture_transparent_png():
-            """
-            Utilise PrintWindow() pour rendre la fenêtre dans un bitmap GDI,
-            même si elle est derrière d'autres fenêtres ou overrideredirect.
-            Aucune dépendance à Ghostscript.
-            Le fond noir (couleur-clé) devient transparent.
-            """
-            root.update_idletasks()
+    def _on_press(self, e):
+        try:
+            self.root.focus_force()     # sans focus, Ctrl+C / Ctrl+X ne seraient pas reçus
+        except Exception:
+            pass
+        if self._in_close_btn(e):
+            self._do_close()
 
-            # Créer un DC compatible et un bitmap de la taille de la fenêtre
-            hwnd_dc  = win32gui.GetWindowDC(hwnd)
-            mfc_dc   = win32ui.CreateDCFromHandle(hwnd_dc)
-            save_dc  = mfc_dc.CreateCompatibleDC()
-            bmp      = win32ui.CreateBitmap()
-            bmp.CreateCompatibleBitmap(mfc_dc, WIN_W, WIN_H)
+    def _on_hover(self, e):
+        self.canvas.itemconfig(self._close_btn,
+                               fill='#ff5555' if self._in_close_btn(e) else '#cc3333')
+
+    def _drag_start(self, e):
+        self._drag.update(x=e.x_root, y=e.y_root, on=True)
+
+    def _drag_motion(self, e):
+        if not self._drag["on"]:
+            return
+        dx, dy = e.x_root - self._drag["x"], e.y_root - self._drag["y"]
+        self._drag.update(x=e.x_root, y=e.y_root)
+        self.root.geometry(f"+{self.root.winfo_x() + dx}+{self.root.winfo_y() + dy}")
+
+    def _drag_stop(self, e):
+        self._drag["on"] = False
+
+    def _bring_to_front(self, event=None):
+        try:
+            self.root.lift()
+            self.root.focus_force()
+            win32gui.SetWindowPos(self._hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+                                  win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+        except Exception:
+            pass
+
+    # ── Animation (easing exponentiel sur une progression globale) ───────────
+    def _tick(self):
+        if self._closing:
+            return
+        self._progress += (1.0 - self._progress) * self.ANIM_EASE
+        if 1.0 - self._progress < 0.002:
+            self._progress = 1.0
+        self.update(self._progress)
+        if self._progress < 1.0:
+            self._anim_job = self.root.after(self.ANIM_DELAY_MS, self._tick)
+
+    # ── Aides de dessin communes ─────────────────────────────────────────────
+    def draw_chart_title(self, y=None):
+        if y is None:
+            y = self.TITLE_BAR_H + 30
+        self.canvas.create_text(self.W / 2, y, text=self.title,
+                                fill="#FFFFFF", font=self.fonts['title'])
+
+    # ── Capture PNG transparent + presse-papiers ─────────────────────────────
+    def capture_png(self):
+        """Capture la fenêtre via PrintWindow ; le fond noir devient transparent."""
+        self.root.update_idletasks()
+        hwnd, w, h = self._hwnd, self.W, self.H
+
+        hwnd_dc = win32gui.GetWindowDC(hwnd)
+        mfc_dc = win32ui.CreateDCFromHandle(hwnd_dc)
+        save_dc = mfc_dc.CreateCompatibleDC()
+        bmp = win32ui.CreateBitmap()
+        try:
+            bmp.CreateCompatibleBitmap(mfc_dc, w, h)
             save_dc.SelectObject(bmp)
-
-            # PrintWindow : demande à la fenêtre de se dessiner dans le DC
-            # PW_RENDERFULLCONTENT (0x2) force le rendu complet sous Win8+
-            PW_RENDERFULLCONTENT = 0x2
-            ctypes.windll.user32.PrintWindow(hwnd, save_dc.GetSafeHdc(), PW_RENDERFULLCONTENT)
-
-            # Convertir le bitmap GDI en image Pillow
-            bmp_info = bmp.GetInfo()
-            bmp_bits = bmp.GetBitmapBits(True)
-            img = Image.frombuffer(
-                'RGB',
-                (bmp_info['bmWidth'], bmp_info['bmHeight']),
-                bmp_bits, 'raw', 'BGRX', 0, 1
-            ).convert("RGBA")
-
-            # Libérer les ressources GDI
-            win32gui.DeleteObject(bmp.GetHandle())
+            # PW_RENDERFULLCONTENT (0x2) : rendu complet, même si la fenêtre est masquée
+            ctypes.windll.user32.PrintWindow(hwnd, save_dc.GetSafeHdc(), 0x2)
+            info = bmp.GetInfo()
+            bits = bmp.GetBitmapBits(True)
+            img = Image.frombuffer('RGB', (info['bmWidth'], info['bmHeight']),
+                                   bits, 'raw', 'BGRX', 0, 1).convert("RGBA")
+        finally:
             save_dc.DeleteDC()
             mfc_dc.DeleteDC()
             win32gui.ReleaseDC(hwnd, hwnd_dc)
+            win32gui.DeleteObject(bmp.GetHandle())
 
-            # Remplacer les pixels noirs (fond couleur-clé) par transparent
-            pixels   = img.load()
-            w, h     = img.size
-            TOLERANCE = 15
-            for py in range(h):
-                for px in range(w):
-                    r, g, b, a = pixels[px, py]
-                    if r <= TOLERANCE and g <= TOLERANCE and b <= TOLERANCE:
-                        pixels[px, py] = (0, 0, 0, 0)
-            return img
+        # Pixels (quasi) noirs -> alpha 0, sans boucle Python (opérations Pillow)
+        t = self.KEY_TOLERANCE
+        table = [255] * (t + 1) + [0] * (255 - t)
+        r, g, b, _ = img.split()
+        dark = ImageChops.multiply(
+            ImageChops.multiply(r.point(table), g.point(table)), b.point(table))
+        img.putalpha(ImageChops.invert(dark))
+        return img
 
-        def copy_to_clipboard(img):
-            """
-            Copie en deux formats :
-              PNG  -> préserve la transparence (Discord, Slack, navigateurs)
-              DIB  -> compatibilité (Word, Paint, etc.)
-            """
-            png_buf = io.BytesIO()
-            img.save(png_buf, format="PNG")
-            png_data = png_buf.getvalue()
+    @staticmethod
+    def copy_to_clipboard(img):
+        """PNG (transparence : Discord, Slack, navigateurs) + DIB (Word, Paint...)."""
+        png_buf = io.BytesIO()
+        img.save(png_buf, format="PNG")
+        cf_png = win32clipboard.RegisterClipboardFormat("PNG")
 
-            CF_PNG = win32clipboard.RegisterClipboardFormat("PNG")
+        dib_buf = io.BytesIO()
+        bg = Image.new("RGB", img.size, (0, 0, 0))
+        bg.paste(img, mask=img.split()[3])
+        bg.save(dib_buf, format="BMP")
 
-            dib_buf = io.BytesIO()
-            bg = Image.new("RGB", img.size, (0, 0, 0))
-            bg.paste(img, mask=img.split()[3])
-            bg.save(dib_buf, format="BMP")
-            dib_data = dib_buf.getvalue()[14:]
-
-            win32clipboard.OpenClipboard()
+        # Le presse-papiers peut être brièvement verrouillé par un autre programme
+        for attempt in range(10):
             try:
-                win32clipboard.EmptyClipboard()
-                win32clipboard.SetClipboardData(CF_PNG, png_data)
-                win32clipboard.SetClipboardData(win32con.CF_DIB, dib_data)
-            finally:
-                win32clipboard.CloseClipboard()
+                win32clipboard.OpenClipboard()
+                break
+            except pywintypes.error:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardData(cf_png, png_buf.getvalue())
+            win32clipboard.SetClipboardData(win32con.CF_DIB, dib_buf.getvalue()[14:])
+        finally:
+            win32clipboard.CloseClipboard()
 
-        def on_ctrl_c(event=None):
-            img = capture_transparent_png()
-            copy_to_clipboard(img)
+    def _copy(self):
+        try:
+            self.copy_to_clipboard(self.capture_png())
+            return True
+        except Exception:
+            traceback.print_exc()
+            return False
 
-        def on_ctrl_x(event=None):
-            img = capture_transparent_png()
-            copy_to_clipboard(img)
-            root.after(50, close_all)
+    def _on_ctrl_c(self, event=None):
+        self._copy()
+        return "break"
 
-        root.bind("<Control-c>", on_ctrl_c)
-        root.bind("<Control-x>", on_ctrl_x)
-        ghost.bind("<Control-c>", on_ctrl_c)
-        ghost.bind("<Control-x>", on_ctrl_x)
+    def _on_ctrl_x(self, event=None):
+        # On ne ferme que si la copie a réussi : sinon l'utilisateur perdrait son diagramme.
+        if self._copy():
+            self.root.after(50, self._do_close)
+        return "break"
 
-        # ── Animation (easing exponentiel) ────────────────────────────────────
-        DELAY_MS        = 16
-        EASE            = 0.08
-        THRESHOLD       = 0.5
-        current_heights = [0.0] * len(bars)
 
-        def animate():
-            done = True
-            for i, (rect_id, target_val) in enumerate(bars):
-                target_h = (target_val / y_max) * chart_height
-                diff     = target_h - current_heights[i]
-                if abs(diff) < THRESHOLD:
-                    current_heights[i] = target_h
-                else:
-                    current_heights[i] += diff * EASE
-                    done = False
-                y_top  = MARGIN_TOP + chart_height - current_heights[i]
-                coords = canvas.coords(rect_id)
-                canvas.coords(rect_id, coords[0], y_top, coords[2], WIN_H - MARGIN_BOTTOM)
-            if not done:
-                root.after(DELAY_MS, animate)
+# ── Base « catégories x valeurs » ────────────────────────────────────────
+class CategoryValueChart(DiagramWindow):
+    """Axe X = catégories (étiquettes retournées à la ligne), axe Y = valeurs."""
 
-        root.after(200, animate)
-        ghost.mainloop()
+    SLOT_MIN, SLOT_MAX = 60, 140
+    HEIGHT = 420
+    Y_TICKS = 5
 
-    threading.Thread(target=_run, daemon=True).start()
+    def __init__(self, title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                 y_lo, y_hi, **kw):
+        if not data:
+            raise ValueError("data est vide : rien à afficher")
+        self.labels = [str(k) for k in data.keys()]
+        self.values = [float(v) for v in data.values()]
+        self.title_x_axis = title_x_axis
+        self.title_y_axis = title_y_axis
+        self.y_lo, self.y_hi, self.y_step = nice_scale(y_lo, y_hi, self.Y_TICKS)
+        super().__init__(title, x_pos, y_pos, **kw)
+
+    # -- dimensions ----------------------------------------------------------
+    def layout(self):
+        lf, tf = self.fonts['label'], self.fonts['title']
+        ls = lf.metrics('linespace')
+        n = len(self.labels)
+
+        ticks = tick_values(self.y_lo, self.y_hi, self.y_step)
+        grad_w = max(lf.measure(fmt_tick(t, self.y_step)) for t in ticks)
+
+        self.ML = ls + grad_w + 24          # titre Y pivoté + graduations
+        self.MR = 20
+        self.MT = self.TITLE_BAR_H + 60
+        max_label_w = max(lf.measure(s) for s in self.labels)
+        slot_min = max(self.SLOT_MIN, min(self.SLOT_MAX, max_label_w + 20))
+        title_room = tf.measure(self.title) + 40 - self.ML - self.MR
+        self.chart_w = max(slot_min * n, title_room)
+        self.slot = self.chart_w / n
+
+        self.label_lines = [wrap_text(lf, s, self.slot - 10) for s in self.labels]
+        max_lines = max(len(x) for x in self.label_lines)
+        self.MB = 8 + max_lines * ls + 8 + ls + 12      # graduations X + titre X
+
+        W = self.ML + self.chart_w + self.MR
+        H = max(self.HEIGHT, self.MT + 200 + self.MB)
+        return W, H
+
+    # -- conversions ---------------------------------------------------------
+    def val_to_y(self, v):
+        return self.plot_bottom - (v - self.y_lo) / (self.y_hi - self.y_lo) * self.chart_h
+
+    def x_center(self, i):
+        return self.ML + self.slot * (i + 0.5)
+
+    # -- dessin --------------------------------------------------------------
+    def draw(self):
+        c, W, H = self.canvas, self.W, self.H
+        lf = self.fonts['label']
+        self.plot_left, self.plot_right = self.ML, W - self.MR
+        self.plot_top, self.plot_bottom = self.MT, H - self.MB
+        self.chart_h = self.plot_bottom - self.plot_top
+
+        # titres
+        self.draw_chart_title(self.TITLE_BAR_H + (self.MT - self.TITLE_BAR_H) / 2)
+        c.create_text((self.plot_left + self.plot_right) / 2, H - 8,
+                      text=self.title_x_axis, fill="#FFFFFF", font=lf, anchor='s')
+        c.create_text(lf.metrics('linespace') / 2 + 6, (self.plot_top + self.plot_bottom) / 2,
+                      text=self.title_y_axis, fill="#FFFFFF", font=lf, angle=90)
+
+        # graduations Y + grille
+        for t in tick_values(self.y_lo, self.y_hi, self.y_step):
+            y = self.val_to_y(t)
+            c.create_line(self.plot_left - 5, y, self.plot_left, y, fill="#FFFFFF")
+            c.create_text(self.plot_left - 10, y, text=fmt_tick(t, self.y_step),
+                          fill="#FFFFFF", font=lf, anchor='e')
+            if y < self.plot_bottom - 0.5:
+                c.create_line(self.plot_left, y, self.plot_right, y,
+                              fill="#333333", dash=(4, 6))
+
+        # ligne du zéro quand l'échelle est négative
+        if self.y_lo < 0 < self.y_hi:
+            y0 = self.val_to_y(0)
+            c.create_line(self.plot_left, y0, self.plot_right, y0, fill="#888888")
+
+        # axes
+        c.create_line(self.plot_left, self.plot_top, self.plot_left, self.plot_bottom,
+                      fill="#FFFFFF", width=2)
+        c.create_line(self.plot_left, self.plot_bottom, self.plot_right, self.plot_bottom,
+                      fill="#FFFFFF", width=2)
+
+        # étiquettes de catégories
+        for i, lines in enumerate(self.label_lines):
+            c.create_text(self.x_center(i), self.plot_bottom + 8, text="\n".join(lines),
+                          fill="#FFFFFF", font=lf, anchor='n', justify='center')
+
+        self.draw_series()
+
+    def draw_series(self):
+        raise NotImplementedError
+
+
+# ── bandChart ─────────────────────────────────────────────────────────────
+
+class BandChartWindow(CategoryValueChart):
+
+    def __init__(self, title, data, title_x_axis, title_y_axis,
+                 x_pos=100, y_pos=100, **kw):
+        if not data:
+            raise ValueError("data est vide : rien à afficher")
+        vals = [float(v) for v in data.values()]
+        # L'échelle inclut toujours 0 (les barres partent de la ligne de base).
+        super().__init__(title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                         y_lo=min(0.0, min(vals)), y_hi=max(0.0, max(vals)), **kw)
+
+    def draw_series(self):
+        c = self.canvas
+        y0 = self.val_to_y(0)
+        bw = self.slot * 0.6
+        self.bars = []
+        for i, v in enumerate(self.values):
+            xc = self.x_center(i)
+            rect = c.create_rectangle(xc - bw / 2, y0, xc + bw / 2, y0,
+                                      fill=THEME_HEX, width=0)
+            txt = c.create_text(xc, y0, text=fmt_value(v), fill="#FFFFFF",
+                                font=self.fonts['label'],
+                                anchor='s' if v >= 0 else 'n')
+            self.bars.append((rect, txt, xc - bw / 2, xc + bw / 2, v))
+
+    def update(self, p):
+        c = self.canvas
+        y0 = self.val_to_y(0)
+        for rect, txt, x0, x1, v in self.bars:
+            y = y0 + (self.val_to_y(v) - y0) * p
+            c.coords(rect, x0, min(y0, y), x1, max(y0, y))
+            c.coords(txt, (x0 + x1) / 2, y - 4 if v >= 0 else y + 4)
+
+def bandChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100,
+              exit_on_close=False, on_close=None):
+    """
+    Diagramme en barres interactif. Non bloquant : retourne immédiatement un objet
+    dont .wait() bloque jusqu'à la disparition du diagramme.
+
+    La taille s'adapte au nombre de barres et à la longueur des étiquettes
+    (les étiquettes trop longues passent à la ligne).
+
+    Raccourcis (fenêtre au premier plan) :
+        Ctrl+C  copie une capture PNG transparente dans le presse-papiers
+        Ctrl+X  idem + ferme le diagramme
+
+    Fermeture (bouton X, Ctrl+X, barre des tâches) :
+        exit_on_close=True  -> arrête le script à la fermeture ;
+                               False (défaut) permet à Rika de continuer
+        on_close=fonction   -> appelée à la fermeture
+    """
+    return BandChartWindow(title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                           exit_on_close=exit_on_close, on_close=on_close)
+
+
+# Exemple d'utilisation
 
 loadPrint()#c
 
+DARK_TEXT = '#1a1a1a'
+
+
 def _generate_shades(base_rgb, n):
     """
-    Génère n teintes à partir de la couleur thème.
-    On fait varier la luminosité et légèrement la saturation en HSV.
+    Génère n teintes à partir de la couleur thème :
+    on fait varier la luminosité, la saturation et légèrement la teinte (HSV).
     """
-    import colorsys
     r, g, b = [x / 255.0 for x in base_rgb]
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     shades = []
     for i in range(n):
-        # Répartir les teintes : alterner luminosité + décaler légèrement la teinte
-        t        = i / max(n - 1, 1)
-        new_h    = (h + t * 0.18) % 1.0        # légère rotation de teinte
-        new_s    = max(0.3, s - t * 0.25)       # désaturation progressive
-        new_v    = 0.95 - t * 0.45              # de lumineux à sombre
+        t = i / max(n - 1, 1)
+        new_h = (h + t * 0.18) % 1.0            # légère rotation de teinte
+        new_s = max(0.3, s - t * 0.25)          # désaturation progressive
+        new_v = 0.95 - t * 0.45                 # de lumineux à sombre
         nr, ng, nb = colorsys.hsv_to_rgb(new_h, new_s, new_v)
-        shades.append('#{:02x}{:02x}{:02x}'.format(
-            int(nr * 255), int(ng * 255), int(nb * 255)
-        ))
+        shades.append(rgb_hex((nr * 255, ng * 255, nb * 255)))
     return shades
 
-loadPrint()#c
 
-def pieChart(title, data, x_pos=100, y_pos=100):
-    """
-    Crée et affiche un diagramme circulaire (camembert) interactif.
-    Non-bloquant : s'exécute dans un thread séparé et retourne immédiatement.
+def _text_on(hex_color):
+    """Couleur de texte lisible (sombre ou clair) selon la luminosité du fond."""
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    return DARK_TEXT if 0.299 * r + 0.587 * g + 0.114 * b > 140 else '#FFFFFF'
 
-    Les proportions sont calculées automatiquement sur la somme totale des valeurs
-    (peu importe que la somme soit 100, 360, 5000, etc.)
 
-    Chaque part affiche son pourcentage à l'intérieur, près du bord,
-    et son label à l'extérieur avec une ligne de repère.
+class PieChartWindow(DiagramWindow):
 
-    Raccourcis clavier (widget en focus) :
-        Ctrl+C  -> copie une capture PNG transparent dans le presse-papiers
-        Ctrl+X  -> idem + ferme le widget
+    PIE_SIZE = 340
+    LINE_OUT = 30           # longueur de la ligne de repère
+    LABEL_WRAP = 180        # largeur max d'une étiquette avant retour à la ligne
 
-    Args:
-        title (str): Titre principal du diagramme
-        data (dict): Dictionnaire {label: valeur}
-        x_pos (int): Position X de la fenêtre (défaut: 100)
-        y_pos (int): Position Y de la fenêtre (défaut: 100)
-    """
+    def __init__(self, title, data, x_pos=100, y_pos=100, **kw):
+        if not data:
+            raise ValueError("data est vide : rien à afficher")
+        self.labels = [str(k) for k in data.keys()]
+        self.values = [float(v) for v in data.values()]
+        if any(v < 0 for v in self.values):
+            raise ValueError("les valeurs d'un camembert ne peuvent pas être négatives")
+        self.total = sum(self.values)
+        if self.total <= 0:
+            raise ValueError("la somme des valeurs doit être supérieure à 0")
+        # Les proportions se calculent sur la somme (100, 360, 5000... peu importe)
+        self.targets = [v / self.total * 360.0 for v in self.values]
+        super().__init__(title, x_pos, y_pos, **kw)
 
-    def _run():
-        # ── Mesure des labels pour calculer la marge nécessaire ─────────────
-        _tmp        = tk.Tk()
-        _tmp.withdraw()
-        _label_font = font.Font(family='Helvetica', size=9)
-        _title_font = font.Font(family='Helvetica', size=14, weight='bold')
+    # -- dimensions ----------------------------------------------------------
+    def layout(self):
+        lf, tf = self.fonts['bar'], self.fonts['title']
+        ls = lf.metrics('linespace')
+        self.label_lines = [wrap_text(lf, s, self.LABEL_WRAP) for s in self.labels]
+        label_w = max(lf.measure(line) for lines in self.label_lines for line in lines)
+        max_lines = max(len(lines) for lines in self.label_lines)
 
-        max_label_w = max(_label_font.measure(str(k)) for k in data.keys())
-        title_w     = _title_font.measure(title)
-        _tmp.destroy()
+        hm = self.LINE_OUT + label_w + 16               # marge horizontale
+        vm = self.LINE_OUT + max_lines * ls + 10        # marge verticale
+        top = self.TITLE_BAR_H + 44                     # zone du titre
 
-        # ── Dimensions ───────────────────────────────────────────────────────
-        TITLE_BAR_H  = 24
-        LINE_OUT     = 30    # longueur de la ligne de repère
-        TEXT_PAD     = 6     # espace entre la fin de la ligne et le bord du texte
-        # Marge = ligne de repère + largeur max du label + padding
-        LABEL_MARGIN = LINE_OUT + int(max_label_w) + TEXT_PAD + 10
-        LABEL_MARGIN = max(LABEL_MARGIN, 90)   # minimum confortable
+        self.R = self.PIE_SIZE / 2
+        W = max(self.PIE_SIZE + 2 * hm, tf.measure(self.title) + 40)
+        H = top + 2 * vm + self.PIE_SIZE
+        self.CX, self.CY = W / 2, top + vm + self.R
+        return W, H
 
-        PIE_SIZE = 340
-        WIN_W    = max(PIE_SIZE + LABEL_MARGIN * 2, int(title_w) + 40)
-        WIN_H    = PIE_SIZE + LABEL_MARGIN * 2 + TITLE_BAR_H + 40
+    # -- dessin --------------------------------------------------------------
+    def draw(self):
+        c = self.canvas
+        n = len(self.values)
+        CX, CY, R = self.CX, self.CY, self.R
+        shades = _generate_shades(THEME_COLOR, n)
 
-        CX = WIN_W / 2
-        CY = TITLE_BAR_H + 40 + LABEL_MARGIN + PIE_SIZE / 2
-        R  = PIE_SIZE / 2
+        self.draw_chart_title(self.TITLE_BAR_H + 22)
 
-        # ── Fenêtre fantôme (porte l'icône taskbar) ───────────────────────────
-        ghost = tk.Tk()
-        ghost.title(title)
-        ghost.geometry("1x1+-32000+-32000")
-        ghost.resizable(False, False)
-        ghost.attributes('-alpha', 0.01)
-        ghost.configure(bg='black')
+        # arcs : départ en haut (-90°), sens horaire (extent négatif)
+        self.arcs = [
+            c.create_arc(CX - R, CY - R, CX + R, CY + R, start=-90, extent=0,
+                         fill=shades[i], outline='#000000', width=1, style='pieslice')
+            for i in range(n)
+        ]
 
-        # ── Fenêtre principale ────────────────────────────────────────────────
-        root = tk.Toplevel(ghost)
-        root.title(title)
-        root.geometry(f"{WIN_W}x{WIN_H}+{x_pos}+{y_pos}")
-        root.configure(bg='black')
-        root.overrideredirect(True)
-        root.transient(ghost)
-
-        # ── Drag ──────────────────────────────────────────────────────────────
-        drag_state = {"x": 0, "y": 0}
-
-        def on_drag_start(event):
-            drag_state["x"] = event.x_root
-            drag_state["y"] = event.y_root
-
-        def on_drag_motion(event):
-            dx = event.x_root - drag_state["x"]
-            dy = event.y_root - drag_state["y"]
-            drag_state["x"] = event.x_root
-            drag_state["y"] = event.y_root
-            root.geometry(f"+{root.winfo_x() + dx}+{root.winfo_y() + dy}")
-
-        # ── Win32 setup ───────────────────────────────────────────────────────
-        root.update_idletasks()
-        hwnd       = root.winfo_id()
-        ghost_hwnd = ghost.winfo_id()
-
-        if sys.platform.startswith('win'):
-            style_ex = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-            style_ex = (style_ex | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW) \
-                       & ~win32con.WS_EX_APPWINDOW
-            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, style_ex)
-            win32gui.SetLayeredWindowAttributes(
-                hwnd, win32api.RGB(0, 0, 0), 0, win32con.LWA_COLORKEY
-            )
-            ghost_style = win32gui.GetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE)
-            ghost_style = (ghost_style | win32con.WS_EX_APPWINDOW) \
-                          & ~win32con.WS_EX_TOOLWINDOW
-            win32gui.SetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE, ghost_style)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_HIDE)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_SHOW)
-
-        def bring_to_front(event=None):
-            try:
-                root.lift()
-                root.focus_force()
-                win32gui.SetWindowPos(
-                    hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
-                    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
-                )
-            except Exception:
-                pass
-
-        ghost.bind("<Map>", bring_to_front)
-        ghost.bind("<FocusIn>", bring_to_front)
-
-        def close_all():
-            root.destroy()
-            ghost.destroy()
-
-        # ── Canvas ────────────────────────────────────────────────────────────
-        canvas = tk.Canvas(root, width=WIN_W, height=WIN_H,
-                           bg='black', highlightthickness=0)
-        canvas.pack(fill='both', expand=True)
-
-        # ── Barre de titre ────────────────────────────────────────────────────
-        title_bar = canvas.create_rectangle(
-            0, 0, WIN_W, TITLE_BAR_H,
-            fill='#1a1a1a', outline='#333333', width=1
-        )
-        title_bar_lbl = canvas.create_text(
-            WIN_W / 2, TITLE_BAR_H / 2,
-            text=title, fill="#AAAAAA",
-            font=font.Font(family='Helvetica', size=9)
-        )
-        for item in (title_bar, title_bar_lbl):
-            canvas.tag_bind(item, "<ButtonPress-1>",  on_drag_start)
-            canvas.tag_bind(item, "<B1-Motion>",       on_drag_motion)
-
-        # ── Bouton X ──────────────────────────────────────────────────────────
-        CLOSE_SIZE = 18
-        CLOSE_X    = WIN_W - CLOSE_SIZE - 4
-        CLOSE_Y    = 3
-        close_btn  = canvas.create_rectangle(
-            CLOSE_X, CLOSE_Y,
-            CLOSE_X + CLOSE_SIZE, CLOSE_Y + CLOSE_SIZE,
-            fill='#cc3333', outline='', width=0
-        )
-        canvas.create_text(
-            CLOSE_X + CLOSE_SIZE / 2, CLOSE_Y + CLOSE_SIZE / 2,
-            text="X", fill="white",
-            font=font.Font(family='Helvetica', size=9, weight='bold')
-        )
-
-        def on_click(event):
-            if (CLOSE_X <= event.x <= CLOSE_X + CLOSE_SIZE and
-                    CLOSE_Y <= event.y <= CLOSE_Y + CLOSE_SIZE):
-                close_all()
-
-        def on_hover(event):
-            inside = (CLOSE_X <= event.x <= CLOSE_X + CLOSE_SIZE and
-                      CLOSE_Y <= event.y <= CLOSE_Y + CLOSE_SIZE)
-            canvas.itemconfig(close_btn, fill='#ff5555' if inside else '#cc3333')
-
-        canvas.bind("<ButtonPress-1>", on_click)
-        canvas.bind("<Motion>", on_hover)
-
-        # ── Titre du graphique ────────────────────────────────────────────────
-        title_font = font.Font(family='Helvetica', size=14, weight='bold')
-        label_font = font.Font(family='Helvetica', size=9)
-        pct_font   = font.Font(family='Helvetica', size=9, weight='bold')
-
-        canvas.create_text(
-            WIN_W / 2, TITLE_BAR_H + 20,
-            text=title, fill="#FFFFFF", font=title_font
-        )
-
-        # ── Calcul des parts ──────────────────────────────────────────────────
-        labels  = list(data.keys())
-        values  = list(data.values())
-        total   = sum(values)
-        n       = len(values)
-        shades  = _generate_shades(THEME_COLOR, n)
-
-        # Angles cibles (en degrés, sens horaire depuis le haut = -90°)
-        target_angles = [v / total * 360.0 for v in values]
-
-        # ── Créer les arcs (initialement à 0°) ───────────────────────────────
-        # Tkinter create_arc : start=angle de départ (0=est), extent=amplitude
-        # On part du haut (-90°) et on tourne dans le sens horaire (extent négatif)
-        arc_ids      = []
-        label_ids    = []   # (line_id, label_id, pct_id)
-        current_start = -90.0   # départ en haut
-
+        self.items = []     # (ligne de repère, étiquette, pourcentage)
         for i in range(n):
-            arc_id = canvas.create_arc(
-                CX - R, CY - R, CX + R, CY + R,
-                start=current_start,
-                extent=0,           # commence à 0, l'animation va l'étendre
-                fill=shades[i],
-                outline='#000000',
-                width=1,
-                style=tk.PIESLICE
-            )
-            arc_ids.append(arc_id)
-            current_start -= target_angles[i]   # avance pour la prochaine part
+            pct = self.values[i] / self.total * 100.0
+            self.items.append((
+                c.create_line(0, 0, 0, 0, fill="#888888", width=1),
+                c.create_text(0, 0, text="\n".join(self.label_lines[i]),
+                              fill="#FFFFFF", font=self.fonts['bar']),
+                c.create_text(0, 0, text=f"{pct:.1f}%", fill=_text_on(shades[i]),
+                              font=self.fonts['bar_bold']),
+            ))
 
-        # Labels extérieurs et pourcentages intérieurs (créés vides, positionnés après animation)
-        for i in range(n):
-            pct_val  = values[i] / total * 100.0
-            line_id  = canvas.create_line(0, 0, 0, 0, fill="#888888", width=1)
-            lbl_id   = canvas.create_text(0, 0, text=labels[i],
-                                          fill="#FFFFFF", font=label_font,
-                                          anchor='center')
-            pct_id   = canvas.create_text(0, 0,
-                                          text=f"{pct_val:.1f}%",
-                                          fill="#000000", font=pct_font,
-                                          anchor='center')
-            label_ids.append((line_id, lbl_id, pct_id))
+    def update(self, p):
+        c = self.canvas
+        CX, CY, R = self.CX, self.CY, self.R
+        start = -90.0
+        for i, target in enumerate(self.targets):
+            ext = target * p
+            c.itemconfig(self.arcs[i], start=start,
+                         extent=-min(ext, 359.999))    # 360° pile ne dessine rien
+            mid = math.radians(start - ext / 2.0)
+            cos_m, sin_m = math.cos(mid), math.sin(mid)
+            line_id, lbl_id, pct_id = self.items[i]
 
-        def place_labels(extents):
-            """
-            Place les labels extérieurs et les % intérieurs
-            en fonction des angles courants.
-            """
-            start_deg = -90.0
-            for i in range(n):
-                ext = extents[i]
-                mid_deg = start_deg - ext / 2.0          # angle du milieu de la part
-                mid_rad = math.radians(mid_deg)
+            # pourcentage à l'intérieur (72 % du rayon)
+            c.coords(pct_id, CX + R * 0.72 * cos_m, CY - R * 0.72 * sin_m)
 
-                # -- Pourcentage intérieur (à 72% du rayon) --
-                pr   = R * 0.72
-                px   = CX + pr * math.cos(mid_rad)
-                py   = CY - pr * math.sin(mid_rad)
-                canvas.coords(label_ids[i][2], px, py)
+            # ligne de repère + étiquette à l'extérieur
+            c.coords(line_id, CX + R * cos_m, CY - R * sin_m,
+                     CX + (R + 12) * cos_m, CY - (R + 12) * sin_m)
+            lx = CX + (R + self.LINE_OUT) * cos_m
+            ly = CY - (R + self.LINE_OUT) * sin_m
+            if cos_m > 0.15:
+                anchor, justify = 'w', 'left'
+            elif cos_m < -0.15:
+                anchor, justify = 'e', 'right'
+            else:                                       # en haut / en bas du camembert
+                anchor, justify = ('s' if sin_m > 0 else 'n'), 'center'
+            c.itemconfig(lbl_id, anchor=anchor, justify=justify)
+            c.coords(lbl_id, lx, ly)
 
-                # -- Label extérieur avec ligne de repère --
-                # Point sur le bord du cercle
-                bx = CX + R * math.cos(mid_rad)
-                by = CY - R * math.sin(mid_rad)
-                # Point intermédiaire (légèrement au-delà)
-                mx = CX + (R + 12) * math.cos(mid_rad)
-                my = CY - (R + 12) * math.sin(mid_rad)
-                # Point final du label (plus loin)
-                lx = CX + (R + LINE_OUT) * math.cos(mid_rad)
-                ly = CY - (R + LINE_OUT) * math.sin(mid_rad)
+            start -= ext
 
-                canvas.coords(label_ids[i][0], bx, by, mx, my)
+def pieChart(title, data, x_pos=100, y_pos=100, exit_on_close=False, on_close=None):
+    """
+    Diagramme circulaire (camembert) interactif.
+    data = {étiquette: valeur}. Les proportions sont calculées sur la somme totale.
+    Chaque part affiche son pourcentage à l'intérieur et son étiquette à l'extérieur
+    (les étiquettes trop longues passent à la ligne).
 
-                # Ancre du texte selon le côté du cercle
-                cos_v = math.cos(mid_rad)
-                if cos_v > 0.15:
-                    anchor = 'w'
-                elif cos_v < -0.15:
-                    anchor = 'e'
-                else:
-                    anchor = 'center'
-                canvas.itemconfig(label_ids[i][1], anchor=anchor)
-                canvas.coords(label_ids[i][1], lx, ly)
+    Non bloquant : retourne un objet dont .wait() bloque jusqu'à la disparition
+    du diagramme.
 
-                start_deg -= ext
+    Raccourcis (fenêtre au premier plan) :
+        Ctrl+C  copie une capture PNG transparente dans le presse-papiers
+        Ctrl+X  idem + ferme le diagramme
 
-        # ── Animation (easing exponentiel sur les extents) ────────────────────
-        DELAY_MS        = 16
-        EASE            = 0.08
-        THRESHOLD       = 0.08   # degrés
-        current_extents = [0.0] * n
+    Fermeture (bouton X, Ctrl+X, barre des tâches) :
+        exit_on_close=True  -> arrête le script à la fermeture ;
+                               False (défaut) permet à Rika de continuer
+        on_close=fonction   -> appelée à la fermeture
+    """
+    return PieChartWindow(title, data, x_pos, y_pos,
+                          exit_on_close=exit_on_close, on_close=on_close)
 
-        def animate():
-            done = True
-            start_deg = -90.0
-            for i in range(n):
-                diff = target_angles[i] - current_extents[i]
-                if abs(diff) < THRESHOLD:
-                    current_extents[i] = target_angles[i]
-                else:
-                    current_extents[i] += diff * EASE
-                    done = False
-                canvas.itemconfig(arc_ids[i],
-                                  start=start_deg,
-                                  extent=-current_extents[i])
-                start_deg -= current_extents[i]
 
-            place_labels(current_extents)
-
-            if not done:
-                root.after(DELAY_MS, animate)
-
-        root.after(200, animate)
-
-        # ── Capture PNG transparent ───────────────────────────────────────────
-        def capture_transparent_png():
-            root.update_idletasks()
-            hwnd_dc = win32gui.GetWindowDC(hwnd)
-            mfc_dc  = win32ui.CreateDCFromHandle(hwnd_dc)
-            save_dc = mfc_dc.CreateCompatibleDC()
-            bmp     = win32ui.CreateBitmap()
-            bmp.CreateCompatibleBitmap(mfc_dc, WIN_W, WIN_H)
-            save_dc.SelectObject(bmp)
-            ctypes.windll.user32.PrintWindow(hwnd, save_dc.GetSafeHdc(), 0x2)
-            bmp_info = bmp.GetInfo()
-            bmp_bits = bmp.GetBitmapBits(True)
-            img = Image.frombuffer(
-                'RGB',
-                (bmp_info['bmWidth'], bmp_info['bmHeight']),
-                bmp_bits, 'raw', 'BGRX', 0, 1
-            ).convert("RGBA")
-            win32gui.DeleteObject(bmp.GetHandle())
-            save_dc.DeleteDC()
-            mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
-            pixels    = img.load()
-            w, h      = img.size
-            TOLERANCE = 15
-            for py in range(h):
-                for px in range(w):
-                    r, g, b, a = pixels[px, py]
-                    if r <= TOLERANCE and g <= TOLERANCE and b <= TOLERANCE:
-                        pixels[px, py] = (0, 0, 0, 0)
-            return img
-
-        def copy_to_clipboard(img):
-            png_buf  = io.BytesIO()
-            img.save(png_buf, format="PNG")
-            png_data = png_buf.getvalue()
-            CF_PNG   = win32clipboard.RegisterClipboardFormat("PNG")
-            dib_buf  = io.BytesIO()
-            bg = Image.new("RGB", img.size, (0, 0, 0))
-            bg.paste(img, mask=img.split()[3])
-            bg.save(dib_buf, format="BMP")
-            dib_data = dib_buf.getvalue()[14:]
-            win32clipboard.OpenClipboard()
-            try:
-                win32clipboard.EmptyClipboard()
-                win32clipboard.SetClipboardData(CF_PNG, png_data)
-                win32clipboard.SetClipboardData(win32con.CF_DIB, dib_data)
-            finally:
-                win32clipboard.CloseClipboard()
-
-        def on_ctrl_c(event=None):
-            copy_to_clipboard(capture_transparent_png())
-
-        def on_ctrl_x(event=None):
-            copy_to_clipboard(capture_transparent_png())
-            root.after(50, close_all)
-
-        root.bind("<Control-c>", on_ctrl_c)
-        root.bind("<Control-x>", on_ctrl_x)
-        ghost.bind("<Control-c>", on_ctrl_c)
-        ghost.bind("<Control-x>", on_ctrl_x)
-
-        ghost.mainloop()
-
-    threading.Thread(target=_run, daemon=True).start()
+# Exemple d'utilisation
 
 loadPrint()#c
 
-def lineChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100):
+class CategoryValueChart(DiagramWindow):
+    """Axe X = catégories (étiquettes retournées à la ligne), axe Y = valeurs."""
+
+    SLOT_MIN, SLOT_MAX = 60, 140
+    HEIGHT = 420
+    Y_TICKS = 5
+
+    def __init__(self, title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                 y_lo, y_hi, **kw):
+        if not data:
+            raise ValueError("data est vide : rien à afficher")
+        self.labels = [str(k) for k in data.keys()]
+        self.values = [float(v) for v in data.values()]
+        self.title_x_axis = title_x_axis
+        self.title_y_axis = title_y_axis
+        self.y_lo, self.y_hi, self.y_step = nice_scale(y_lo, y_hi, self.Y_TICKS)
+        super().__init__(title, x_pos, y_pos, **kw)
+
+    # -- dimensions ----------------------------------------------------------
+    def layout(self):
+        lf, tf = self.fonts['label'], self.fonts['title']
+        ls = lf.metrics('linespace')
+        n = len(self.labels)
+
+        ticks = tick_values(self.y_lo, self.y_hi, self.y_step)
+        grad_w = max(lf.measure(fmt_tick(t, self.y_step)) for t in ticks)
+
+        self.ML = ls + grad_w + 24          # titre Y pivoté + graduations
+        self.MR = 20
+        self.MT = self.TITLE_BAR_H + 60
+        max_label_w = max(lf.measure(s) for s in self.labels)
+        slot_min = max(self.SLOT_MIN, min(self.SLOT_MAX, max_label_w + 20))
+        title_room = tf.measure(self.title) + 40 - self.ML - self.MR
+        self.chart_w = max(slot_min * n, title_room)
+        self.slot = self.chart_w / n
+
+        self.label_lines = [wrap_text(lf, s, self.slot - 10) for s in self.labels]
+        max_lines = max(len(x) for x in self.label_lines)
+        self.MB = 8 + max_lines * ls + 8 + ls + 12      # graduations X + titre X
+
+        W = self.ML + self.chart_w + self.MR
+        H = max(self.HEIGHT, self.MT + 200 + self.MB)
+        return W, H
+
+    # -- conversions ---------------------------------------------------------
+    def val_to_y(self, v):
+        return self.plot_bottom - (v - self.y_lo) / (self.y_hi - self.y_lo) * self.chart_h
+
+    def x_center(self, i):
+        return self.ML + self.slot * (i + 0.5)
+
+    # -- dessin --------------------------------------------------------------
+    def draw(self):
+        c, W, H = self.canvas, self.W, self.H
+        lf = self.fonts['label']
+        self.plot_left, self.plot_right = self.ML, W - self.MR
+        self.plot_top, self.plot_bottom = self.MT, H - self.MB
+        self.chart_h = self.plot_bottom - self.plot_top
+
+        # titres
+        self.draw_chart_title(self.TITLE_BAR_H + (self.MT - self.TITLE_BAR_H) / 2)
+        c.create_text((self.plot_left + self.plot_right) / 2, H - 8,
+                      text=self.title_x_axis, fill="#FFFFFF", font=lf, anchor='s')
+        c.create_text(lf.metrics('linespace') / 2 + 6, (self.plot_top + self.plot_bottom) / 2,
+                      text=self.title_y_axis, fill="#FFFFFF", font=lf, angle=90)
+
+        # graduations Y + grille
+        for t in tick_values(self.y_lo, self.y_hi, self.y_step):
+            y = self.val_to_y(t)
+            c.create_line(self.plot_left - 5, y, self.plot_left, y, fill="#FFFFFF")
+            c.create_text(self.plot_left - 10, y, text=fmt_tick(t, self.y_step),
+                          fill="#FFFFFF", font=lf, anchor='e')
+            if y < self.plot_bottom - 0.5:
+                c.create_line(self.plot_left, y, self.plot_right, y,
+                              fill="#333333", dash=(4, 6))
+
+        # ligne du zéro quand l'échelle est négative
+        if self.y_lo < 0 < self.y_hi:
+            y0 = self.val_to_y(0)
+            c.create_line(self.plot_left, y0, self.plot_right, y0, fill="#888888")
+
+        # axes
+        c.create_line(self.plot_left, self.plot_top, self.plot_left, self.plot_bottom,
+                      fill="#FFFFFF", width=2)
+        c.create_line(self.plot_left, self.plot_bottom, self.plot_right, self.plot_bottom,
+                      fill="#FFFFFF", width=2)
+
+        # étiquettes de catégories
+        for i, lines in enumerate(self.label_lines):
+            c.create_text(self.x_center(i), self.plot_bottom + 8, text="\n".join(lines),
+                          fill="#FFFFFF", font=lf, anchor='n', justify='center')
+
+        self.draw_series()
+
+    def draw_series(self):
+        raise NotImplementedError
+
+
+# ── lineChart ─────────────────────────────────────────────────────────────
+
+class LineChartWindow(CategoryValueChart):
+
+    def __init__(self, title, data, title_x_axis, title_y_axis,
+                 x_pos=100, y_pos=100, zero_based=True, **kw):
+        if not data:
+            raise ValueError("data est vide : rien à afficher")
+        vals = [float(v) for v in data.values()]
+        lo, hi = min(vals), max(vals)
+        if zero_based:
+            lo, hi = min(0.0, lo), max(0.0, hi)
+        else:
+            pad = ((hi - lo) or abs(hi) or 1.0) * 0.1       # un peu d'air autour des courbes
+            lo, hi = lo - pad, hi + pad
+        super().__init__(title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                         y_lo=lo, y_hi=hi, **kw)
+
+    def draw_series(self):
+        c = self.canvas
+        n = len(self.values)
+        base_y = self.val_to_y(self.y_lo)       # les points montent depuis le bas
+
+        self.segs = [
+            c.create_line(self.x_center(i), base_y, self.x_center(i + 1), base_y,
+                          fill=THEME_HEX, width=2, capstyle='round')
+            for i in range(n - 1)
+        ]
+        self.dots, self.txts = [], []
+        for i, v in enumerate(self.values):
+            x = self.x_center(i)
+            self.dots.append(c.create_oval(x - 4, base_y - 4, x + 4, base_y + 4,
+                                           fill=THEME_HEX, outline='#000000', width=1))
+            self.txts.append(c.create_text(x, base_y - 14, text=fmt_value(v),
+                                           fill="#FFFFFF", font=self.fonts['label'],
+                                           anchor='s'))
+
+    def update(self, p):
+        c = self.canvas
+        base_y = self.val_to_y(self.y_lo)
+        ys = [base_y + (self.val_to_y(v) - base_y) * p for v in self.values]
+        for i, y in enumerate(ys):
+            x = self.x_center(i)
+            c.coords(self.dots[i], x - 4, y - 4, x + 4, y + 4)
+            c.coords(self.txts[i], x, y - 14)
+            if i < len(ys) - 1:
+                c.coords(self.segs[i], x, y, self.x_center(i + 1), ys[i + 1])
+
+def lineChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100,
+              zero_based=True, exit_on_close=False, on_close=None):
     """
     Diagramme à ligne brisée interactif.
-    data = {label_x: valeur, ...} — points dans l'ordre d'insertion.
-    Non-bloquant. Ctrl+C = copie PNG transparent, Ctrl+X = copie + ferme.
+    data = {étiquette_x: valeur, ...}, points dans l'ordre d'insertion.
+    Non bloquant : retourne un objet dont .wait() bloque jusqu'à la disparition
+    du diagramme.
+
+    zero_based=False : l'axe Y s'ajuste aux données au lieu d'inclure toujours 0.
+
+    Raccourcis (fenêtre au premier plan) :
+        Ctrl+C  copie une capture PNG transparente dans le presse-papiers
+        Ctrl+X  idem + ferme le diagramme
+
+    Fermeture (bouton X, Ctrl+X, barre des tâches) :
+        exit_on_close=True  -> arrête le script à la fermeture ;
+                               False (défaut) permet à Rika de continuer
+        on_close=fonction   -> appelée à la fermeture
     """
+    return LineChartWindow(title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                           zero_based=zero_based,
+                           exit_on_close=exit_on_close, on_close=on_close)
 
-    def _run():
 
-        # ── Mesure des polices pour dimensionner la fenêtre ──────────────────
-        _tmp        = tk.Tk()
-        _tmp.withdraw()
-        _lf  = font.Font(family='Helvetica', size=10)
-        _tf  = font.Font(family='Helvetica', size=14, weight='bold')
-
-        max_label_w = max(_lf.measure(str(k)) for k in data.keys())
-        title_w     = _tf.measure(title)
-        min_val     = min(data.values())
-        max_val     = max(data.values())
-
-        # Calcul de l'échelle Y (même logique que bandChart)
-        val_range   = max_val - min_val if max_val != min_val else max_val
-        raw_top     = max_val + val_range * 0.1
-        y_max       = (int(raw_top * 2) + 1) / 2.0
-        y_min       = min(0.0, min_val)
-        grad_w      = max(_lf.measure(f"{y_min + i * (y_max - y_min) / 5:.2f}") for i in range(6))
-        _tmp.destroy()
-
-        TITLE_BAR_H   = 24
-        MARGIN_LEFT   = int(grad_w) + 30
-        MARGIN_RIGHT  = max(int(max_label_w) // 2 + 10, 20)  # dernière étiquette X peut dépasser
-        MARGIN_TOP    = 60 + TITLE_BAR_H
-        MARGIN_BOTTOM = max(50, int(max_label_w) + 20)
-
-        PT_SLOT = max(60, min(120, int(max_label_w) + 20))
-        chart_w = PT_SLOT * len(data)
-        chart_w = max(chart_w, int(title_w) + 40)
-
-        WIN_W = MARGIN_LEFT + chart_w + MARGIN_RIGHT
-        WIN_H = 420
-
-        # ── Fenêtre fantôme (icône taskbar) ───────────────────────────────────
-        ghost = tk.Tk()
-        ghost.title(title)
-        ghost.geometry("1x1+-32000+-32000")
-        ghost.resizable(False, False)
-        ghost.attributes('-alpha', 0.01)
-        ghost.configure(bg='black')
-
-        root = tk.Toplevel(ghost)
-        root.title(title)
-        root.geometry(f"{WIN_W}x{WIN_H}+{x_pos}+{y_pos}")
-        root.configure(bg='black')
-        root.overrideredirect(True)
-        root.transient(ghost)
-
-        # ── Drag ──────────────────────────────────────────────────────────────
-        drag_state = {"x": 0, "y": 0, "dragging": False}
-
-        def on_drag_start(e):
-            drag_state["x"] = e.x_root
-            drag_state["y"] = e.y_root
-            drag_state["dragging"] = True
-
-        def on_drag_motion(e):
-            if not drag_state["dragging"]:
-                return
-            dx = e.x_root - drag_state["x"]
-            dy = e.y_root - drag_state["y"]
-            drag_state["x"] = e.x_root
-            drag_state["y"] = e.y_root
-            root.geometry(f"+{root.winfo_x() + dx}+{root.winfo_y() + dy}")
-
-        def on_drag_stop(e):
-            drag_state["dragging"] = False
-
-        # ── Win32 ─────────────────────────────────────────────────────────────
-        root.update_idletasks()
-        hwnd       = root.winfo_id()
-        ghost_hwnd = ghost.winfo_id()
-
-        if sys.platform.startswith('win'):
-            sx = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-            sx = (sx | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW) \
-                 & ~win32con.WS_EX_APPWINDOW
-            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, sx)
-            win32gui.SetLayeredWindowAttributes(
-                hwnd, win32api.RGB(0, 0, 0), 0, win32con.LWA_COLORKEY)
-
-            gx = win32gui.GetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE)
-            gx = (gx | win32con.WS_EX_APPWINDOW) & ~win32con.WS_EX_TOOLWINDOW
-            win32gui.SetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE, gx)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_HIDE)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_SHOW)
-
-        def bring_to_front(e=None):
-            try:
-                root.lift(); root.focus_force()
-                win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
-                    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
-            except Exception:
-                pass
-
-        ghost.bind("<Map>",      bring_to_front)
-        ghost.bind("<FocusIn>",  bring_to_front)
-
-        def close_all():
-            root.destroy()
-            ghost.destroy()
-
-        # ── Canvas ────────────────────────────────────────────────────────────
-        canvas = tk.Canvas(root, width=WIN_W, height=WIN_H,
-                           bg='black', highlightthickness=0)
-        canvas.pack(fill='both', expand=True)
-
-        # ── Barre de titre ────────────────────────────────────────────────────
-        tb  = canvas.create_rectangle(0, 0, WIN_W, TITLE_BAR_H,
-                                      fill='#1a1a1a', outline='#333333', width=1)
-        tbl = canvas.create_text(WIN_W / 2, TITLE_BAR_H / 2, text=title,
-                                 fill="#AAAAAA",
-                                 font=font.Font(family='Helvetica', size=9))
-        for item in (tb, tbl):
-            canvas.tag_bind(item, "<ButtonPress-1>",  on_drag_start)
-            canvas.tag_bind(item, "<B1-Motion>",       on_drag_motion)
-            canvas.tag_bind(item, "<ButtonRelease-1>", on_drag_stop)
-
-        # ── Bouton X ──────────────────────────────────────────────────────────
-        CS = 18
-        CX_btn = WIN_W - CS - 4
-        CY_btn = 3
-        cb = canvas.create_rectangle(CX_btn, CY_btn, CX_btn + CS, CY_btn + CS,
-                                     fill='#cc3333', outline='', width=0)
-        canvas.create_text(CX_btn + CS / 2, CY_btn + CS / 2, text="X",
-                           fill="white",
-                           font=font.Font(family='Helvetica', size=9, weight='bold'))
-
-        def on_click(e):
-            if CX_btn <= e.x <= CX_btn + CS and CY_btn <= e.y <= CY_btn + CS:
-                close_all()
-
-        def on_hover(e):
-            inside = CX_btn <= e.x <= CX_btn + CS and CY_btn <= e.y <= CY_btn + CS
-            canvas.itemconfig(cb, fill='#ff5555' if inside else '#cc3333')
-
-        canvas.bind("<ButtonPress-1>", on_click)
-        canvas.bind("<Motion>",        on_hover)
-
-        # ── Zone graphique ────────────────────────────────────────────────────
-        chart_width  = WIN_W - MARGIN_LEFT - MARGIN_RIGHT
-        chart_height = WIN_H - MARGIN_TOP  - MARGIN_BOTTOM
-
-        # Axes
-        canvas.create_line(MARGIN_LEFT, MARGIN_TOP,
-                           MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
-        canvas.create_line(MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           WIN_W - MARGIN_RIGHT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
-
-        # Polices
-        title_font = font.Font(family='Helvetica', size=14, weight='bold')
-        label_font = font.Font(family='Helvetica', size=10)
-
-        chart_title_y = TITLE_BAR_H + (MARGIN_TOP - TITLE_BAR_H) / 2
-        canvas.create_text(WIN_W / 2, chart_title_y,
-                           text=title, fill="#FFFFFF", font=title_font)
-        canvas.create_text(WIN_W / 2, WIN_H - MARGIN_BOTTOM / 3,
-                           text=title_x_axis, fill="#FFFFFF", font=label_font)
-        canvas.create_text(MARGIN_LEFT / 3, WIN_H / 2,
-                           text=title_y_axis, fill="#FFFFFF", font=label_font, angle=90)
-
-        # Graduations Y + grille pointillée
-        y_range = y_max - y_min
-        step    = y_range / 5
-        for i in range(6):
-            y_val = y_min + i * step
-            y_px  = WIN_H - MARGIN_BOTTOM - (y_val - y_min) / y_range * chart_height
-            canvas.create_line(MARGIN_LEFT - 5, y_px, MARGIN_LEFT, y_px,
-                               fill="#FFFFFF", width=1)
-            canvas.create_text(MARGIN_LEFT - 10, y_px,
-                               text=f"{y_val:.2f}", fill="#FFFFFF",
-                               font=label_font, anchor='e')
-            if i > 0:   # grille horizontale légère
-                canvas.create_line(MARGIN_LEFT, y_px, WIN_W - MARGIN_RIGHT, y_px,
-                                   fill="#333333", width=1, dash=(4, 6))
-
-        # ── Points cibles ─────────────────────────────────────────────────────
-        labels  = list(data.keys())
-        values  = list(data.values())
-        n       = len(values)
-        TC      = '#{:02x}{:02x}{:02x}'.format(*THEME_COLOR)
-
-        def val_to_px(v):
-            """Convertit une valeur en coordonnée Y canvas."""
-            return WIN_H - MARGIN_BOTTOM - (v - y_min) / y_range * chart_height
-
-        def idx_to_x(i):
-            """Coordonnée X du i-ème point."""
-            return MARGIN_LEFT + PT_SLOT * (i + 0.5)
-
-        # Labels X sous l'axe
-        for i, lbl in enumerate(labels):
-            canvas.create_text(idx_to_x(i), WIN_H - MARGIN_BOTTOM + 15,
-                               text=lbl, fill="#FFFFFF",
-                               font=label_font, anchor='n')
-
-        # Segments de ligne (coordonnées initiales superposées sur le 1er point)
-        # Ils seront mis à jour à chaque frame d'animation
-        # On stocke les segments séparément des points
-        seg_ids  = []    # un segment entre point i et i+1
-        dot_ids  = []    # cercle plein à chaque point
-        val_ids  = []    # label de valeur au-dessus de chaque point
-
-        target_ys = [val_to_px(v) for v in values]
-        base_y    = val_to_px(y_min)   # bas du graphique = point de départ animation
-
-        for i in range(n - 1):
-            seg = canvas.create_line(
-                idx_to_x(i), base_y, idx_to_x(i + 1), base_y,
-                fill=TC, width=2, capstyle=tk.ROUND
-            )
-            seg_ids.append(seg)
-
-        for i in range(n):
-            dot = canvas.create_oval(
-                idx_to_x(i) - 4, base_y - 4,
-                idx_to_x(i) + 4, base_y + 4,
-                fill=TC, outline='#000000', width=1
-            )
-            dot_ids.append(dot)
-            vid = canvas.create_text(
-                idx_to_x(i), base_y - 14,
-                text=f"{values[i]:.2f}",
-                fill="#FFFFFF", font=label_font, anchor='s'
-            )
-            val_ids.append(vid)
-
-        # ── Animation (easing exponentiel) ────────────────────────────────────
-        DELAY_MS = 16
-        EASE     = 0.08
-        THR      = 0.3   # seuil en pixels
-
-        current_ys = [float(base_y)] * n
-
-        def animate():
-            done = True
-            for i in range(n):
-                diff = target_ys[i] - current_ys[i]
-                if abs(diff) < THR:
-                    current_ys[i] = target_ys[i]
-                else:
-                    current_ys[i] += diff * EASE
-                    done = False
-
-                cx = idx_to_x(i)
-                cy = current_ys[i]
-
-                # Mise à jour du point
-                canvas.coords(dot_ids[i], cx - 4, cy - 4, cx + 4, cy + 4)
-                canvas.coords(val_ids[i], cx, cy - 14)
-
-                # Mise à jour du segment vers le point suivant
-                if i < n - 1:
-                    canvas.coords(seg_ids[i],
-                                  cx, cy,
-                                  idx_to_x(i + 1), current_ys[i + 1])
-
-            if not done:
-                root.after(DELAY_MS, animate)
-
-        root.after(200, animate)
-
-        # ── Capture PNG transparent (PrintWindow) ─────────────────────────────
-        def capture_transparent_png():
-            root.update_idletasks()
-            hwnd_dc = win32gui.GetWindowDC(hwnd)
-            mfc_dc  = win32ui.CreateDCFromHandle(hwnd_dc)
-            save_dc = mfc_dc.CreateCompatibleDC()
-            bmp     = win32ui.CreateBitmap()
-            bmp.CreateCompatibleBitmap(mfc_dc, WIN_W, WIN_H)
-            save_dc.SelectObject(bmp)
-            ctypes.windll.user32.PrintWindow(hwnd, save_dc.GetSafeHdc(), 0x2)
-            bmp_info = bmp.GetInfo()
-            bmp_bits = bmp.GetBitmapBits(True)
-            img = Image.frombuffer('RGB',
-                (bmp_info['bmWidth'], bmp_info['bmHeight']),
-                bmp_bits, 'raw', 'BGRX', 0, 1).convert("RGBA")
-            win32gui.DeleteObject(bmp.GetHandle())
-            save_dc.DeleteDC(); mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
-            pixels = img.load()
-            for py in range(img.height):
-                for px in range(img.width):
-                    r, g, b, a = pixels[px, py]
-                    if r <= 15 and g <= 15 and b <= 15:
-                        pixels[px, py] = (0, 0, 0, 0)
-            return img
-
-        def copy_to_clipboard(img):
-            png_buf = io.BytesIO()
-            img.save(png_buf, format="PNG")
-            CF_PNG  = win32clipboard.RegisterClipboardFormat("PNG")
-            dib_buf = io.BytesIO()
-            bg = Image.new("RGB", img.size, (0, 0, 0))
-            bg.paste(img, mask=img.split()[3])
-            bg.save(dib_buf, format="BMP")
-            win32clipboard.OpenClipboard()
-            try:
-                win32clipboard.EmptyClipboard()
-                win32clipboard.SetClipboardData(CF_PNG, png_buf.getvalue())
-                win32clipboard.SetClipboardData(win32con.CF_DIB,
-                                                dib_buf.getvalue()[14:])
-            finally:
-                win32clipboard.CloseClipboard()
-
-        def on_ctrl_c(e=None):
-            copy_to_clipboard(capture_transparent_png())
-
-        def on_ctrl_x(e=None):
-            copy_to_clipboard(capture_transparent_png())
-            root.after(50, close_all)
-
-        root.bind("<Control-c>",  on_ctrl_c)
-        root.bind("<Control-x>",  on_ctrl_x)
-        ghost.bind("<Control-c>", on_ctrl_c)
-        ghost.bind("<Control-x>", on_ctrl_x)
-
-        ghost.mainloop()
-
-    threading.Thread(target=_run, daemon=True).start()
+# ── Exemple ───────────────────────────────────────────────────────────────────
 
 loadPrint()#c
 
-def boxChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100):
+def _box_stats(values):
+    """(moustache bas, Q1, médiane, Q3, moustache haut, valeurs aberrantes)."""
+    s = sorted(float(v) for v in values)
+    n = len(s)
+    med = statistics.median(s)
+    lower, upper = s[:n // 2], s[n // 2 + (n % 2):]
+    q1 = statistics.median(lower) if lower else s[0]
+    q3 = statistics.median(upper) if upper else s[-1]
+    iqr = q3 - q1
+    w_low = max(s[0], q1 - 1.5 * iqr)
+    w_high = min(s[-1], q3 + 1.5 * iqr)
+    outliers = [v for v in s if v < w_low or v > w_high]
+    return w_low, q1, med, q3, w_high, outliers
+
+
+class BoxChartWindow(DiagramWindow):
+
+    BOX_H = 26          # hauteur de la boîte
+    WHISKER_H = 12      # hauteur des capuchons
+
+    def __init__(self, title, data, title_x_axis, title_y_axis,
+                 x_pos=100, y_pos=100, **kw):
+        if not data or any(len(v) == 0 for v in data.values()):
+            raise ValueError("data doit contenir au moins une valeur par catégorie")
+        self.labels = [str(k) for k in data.keys()]
+        self.stats = [_box_stats(v) for v in data.values()]
+        self.title_x_axis = title_x_axis
+        self.title_y_axis = title_y_axis
+
+        all_vals = [float(v) for lst in data.values() for v in lst]
+        lo, hi = min(all_vals), max(all_vals)
+        pad = ((hi - lo) or abs(hi) or 1.0) * 0.08
+        self.x_lo, self.x_hi, self.x_step = nice_scale(lo - pad, hi + pad, 5)
+        super().__init__(title, x_pos, y_pos, **kw)
+
+    # -- dimensions ----------------------------------------------------------
+    def layout(self):
+        lf, sf, tf = self.fonts['label'], self.fonts['small'], self.fonts['title']
+        ls, sfh = lf.metrics('linespace'), sf.metrics('linespace')
+
+        max_label_w = max(lf.measure(s) for s in self.labels)
+        ticks = tick_values(self.x_lo, self.x_hi, self.x_step)
+        grad_w = max(sf.measure(fmt_tick(t, self.x_step)) for t in ticks)
+        val_w = max(sf.measure(f"{v:.2f}") for st in self.stats for v in st[:5])
+
+        self.ML = ls + max_label_w + 30     # titre Y pivoté + noms de catégories
+        self.MR = val_w + 16                # la valeur max ne doit pas être coupée
+        self.MT = self.TITLE_BAR_H + 50
+        self.MB = 55
+        # Une ligne = 2 rangées d'étiquettes au-dessus de la boîte + 1 en dessous
+        self.slot = max(76, 2 * (self.BOX_H / 2 + 6 + 2 * sfh) + 6)
+
+        H = self.MT + self.slot * len(self.labels) + self.MB
+        W = max(600, tf.measure(self.title) + 80,
+                self.ML + len(ticks) * (grad_w + 16) + self.MR)
+        return W, H
+
+    def val_to_x(self, v):
+        return self.ML + (v - self.x_lo) / (self.x_hi - self.x_lo) * self.chart_w
+
+    # -- dessin --------------------------------------------------------------
+    def draw(self):
+        c, W, H = self.canvas, self.W, self.H
+        lf, sf = self.fonts['label'], self.fonts['small']
+        self.chart_w = W - self.ML - self.MR
+        bottom = H - self.MB
+        right = W - self.MR
+
+        self.draw_chart_title(self.TITLE_BAR_H + (self.MT - self.TITLE_BAR_H) / 2)
+        c.create_text((self.ML + right) / 2, H - 12, text=self.title_x_axis,
+                      fill="#FFFFFF", font=lf)
+        c.create_text(lf.metrics('linespace') / 2 + 6, (self.MT + bottom) / 2,
+                      text=self.title_y_axis, fill="#FFFFFF", font=lf, angle=90)
+
+        # graduations X + grille verticale
+        for i, t in enumerate(tick_values(self.x_lo, self.x_hi, self.x_step)):
+            xp = self.val_to_x(t)
+            c.create_line(xp, bottom, xp, bottom + 5, fill="#FFFFFF")
+            c.create_text(xp, bottom + 14, text=fmt_tick(t, self.x_step),
+                          fill="#FFFFFF", font=sf, anchor='n')
+            if i > 0:
+                c.create_line(xp, self.MT, xp, bottom, fill="#333333", dash=(4, 6))
+
+        # axes
+        c.create_line(self.ML, bottom, right, bottom, fill="#FFFFFF", width=2)
+        c.create_line(self.ML, self.MT, self.ML, bottom, fill="#FFFFFF", width=2)
+
+        bh, wh = self.BOX_H / 2, self.WHISKER_H / 2
+        self.boxes = []
+        for i, (lbl, st) in enumerate(zip(self.labels, self.stats)):
+            w_low, q1, med, q3, w_high, outliers = st
+            cy = self.MT + self.slot * (i + 0.5)
+            mx = self.val_to_x(med)         # point de départ de l'animation
+
+            c.create_text(self.ML - 10, cy, text=lbl, fill="#FFFFFF", font=lf, anchor='e')
+            if i > 0:
+                c.create_line(self.ML, cy - self.slot / 2, right, cy - self.slot / 2,
+                              fill="#222222")
+
+            def line(**kw):
+                return c.create_line(mx, cy, mx, cy, **kw)
+
+            b = {
+                'cy': cy, 'mx': mx, 'bh': bh, 'wh': wh,
+                'tx': {k: self.val_to_x(v) for k, v in
+                       (('wl', w_low), ('q1', q1), ('q3', q3), ('wh', w_high))},
+                'box': c.create_rectangle(mx, cy - bh, mx, cy + bh, fill=TC_MED,
+                                          outline=THEME_HEX, width=2),
+                'med': line(fill=THEME_HEX, width=2),
+                'wlo': line(fill=TC_DARK, width=1, dash=(4, 3)),
+                'whi': line(fill=TC_DARK, width=1, dash=(4, 3)),
+                'cap_lo': line(fill=THEME_HEX, width=2),
+                'cap_hi': line(fill=THEME_HEX, width=2),
+                # q1 s'étend vers la gauche, q3 vers la droite, la médiane est au-dessus :
+                # les trois étiquettes ne se chevauchent plus quand les valeurs sont proches.
+                'l_q1': c.create_text(mx, cy, anchor='se', text=f"{q1:.2f}",
+                                      fill=THEME_HEX, font=sf),
+                'l_q3': c.create_text(mx, cy, anchor='sw', text=f"{q3:.2f}",
+                                      fill=THEME_HEX, font=sf),
+                'l_med': c.create_text(mx, cy, anchor='s', text=f"{med:.2f}",
+                                       fill=THEME_HEX, font=sf),
+                'l_wl': c.create_text(mx, cy, anchor='n', text=f"{w_low:.2f}",
+                                      fill="#AAAAAA", font=sf),
+                'l_wh': c.create_text(mx, cy, anchor='n', text=f"{w_high:.2f}",
+                                      fill="#AAAAAA", font=sf),
+                'outs': [(c.create_oval(mx, cy, mx, cy, fill='', outline=THEME_HEX),
+                          self.val_to_x(ov)) for ov in outliers],
+            }
+            self.boxes.append(b)
+
+    def update(self, p):
+        c = self.canvas
+        sfh = self.fonts['small'].metrics('linespace')
+        for b in self.boxes:
+            cy, mx, bh, wh = b['cy'], b['mx'], b['bh'], b['wh']
+
+            def at(t):
+                return mx + (t - mx) * p
+
+            q1, q3 = at(b['tx']['q1']), at(b['tx']['q3'])
+            wl, wh_x = at(b['tx']['wl']), at(b['tx']['wh'])
+
+            c.coords(b['box'], q1, cy - bh, q3, cy + bh)
+            c.coords(b['med'], mx, cy - bh, mx, cy + bh)
+            c.coords(b['wlo'], wl, cy, q1, cy)
+            c.coords(b['whi'], q3, cy, wh_x, cy)
+            c.coords(b['cap_lo'], wl, cy - wh, wl, cy + wh)
+            c.coords(b['cap_hi'], wh_x, cy - wh, wh_x, cy + wh)
+
+            top = cy - bh - 3
+            c.coords(b['l_q1'], q1, top)
+            c.coords(b['l_q3'], q3, top)
+            c.coords(b['l_med'], mx, top - sfh)
+            c.coords(b['l_wl'], wl, cy + bh + 3)
+            c.coords(b['l_wh'], wh_x, cy + bh + 3)
+
+            for oid, tx in b['outs']:
+                ox = at(tx)
+                c.coords(oid, ox - 3, cy - 3, ox + 3, cy + 3)
+
+def boxChart(title, data, title_x_axis, title_y_axis, x_pos=100, y_pos=100,
+             exit_on_close=False, on_close=None):
     """
     Diagramme de quartiles horizontal (boîtes à moustaches).
-    Chaque catégorie = une ligne. Les boîtes s'étendent de gauche à droite.
-    Les valeurs min, Q1, médiane, Q3, max sont affichées sur chaque ligne.
-    Non-bloquant. Ctrl+C = PNG transparent, Ctrl+X = PNG + ferme.
+    Chaque catégorie = une ligne. Les valeurs de chaque boîte sont affichées.
+    data = {étiquette: [liste de valeurs numériques]}
 
-    data = {label: [liste de valeurs numériques]}
+    Non bloquant : retourne un objet dont .wait() bloque jusqu'à la disparition
+    du diagramme.
+
+    Raccourcis (fenêtre au premier plan) :
+        Ctrl+C  copie une capture PNG transparente dans le presse-papiers
+        Ctrl+X  idem + ferme le diagramme
+
+    Fermeture (bouton X, Ctrl+X, barre des tâches) :
+        exit_on_close=True  -> arrête le script à la fermeture ;
+                               False (défaut) permet à Rika de continuer
+        on_close=fonction   -> appelée à la fermeture
     """
+    return BoxChartWindow(title, data, title_x_axis, title_y_axis, x_pos, y_pos,
+                          exit_on_close=exit_on_close, on_close=on_close)
 
-    def _run():
 
-        # ── Statistiques ──────────────────────────────────────────────────────
-        stats = {}
-        for lbl, vals in data.items():
-            s     = sorted(vals)
-            n     = len(s)
-            med   = statistics.median(s)
-            lower = s[:n // 2]
-            upper = s[n // 2 + (n % 2):]
-            q1    = statistics.median(lower) if lower else s[0]
-            q3    = statistics.median(upper) if upper else s[-1]
-            iqr   = q3 - q1
-            w_low  = max(s[0],  q1 - 1.5 * iqr)
-            w_high = min(s[-1], q3 + 1.5 * iqr)
-            outliers = [v for v in s if v < w_low or v > w_high]
-            stats[lbl] = (w_low, q1, med, q3, w_high, outliers)
-
-        all_vals   = [v for lst in data.values() for v in lst]
-        global_min = min(all_vals)
-        global_max = max(all_vals)
-
-        # ── Mesure polices ────────────────────────────────────────────────────
-        _tmp = tk.Tk()
-        _tmp.withdraw()
-        _lf  = font.Font(family='Helvetica', size=10)
-        _sf  = font.Font(family='Helvetica', size=8)
-        _tf  = font.Font(family='Helvetica', size=14, weight='bold')
-
-        max_label_w = max(_lf.measure(str(k)) for k in data.keys())
-        title_w     = _tf.measure(title)
-
-        val_range_raw = global_max - global_min if global_max != global_min else abs(global_max)
-        raw_right = global_max + val_range_raw * 0.08
-        raw_left  = global_min - val_range_raw * 0.08
-        x_max     = (int(raw_right * 2) + 1) / 2.0
-        x_min     = (int(raw_left  * 2))     / 2.0
-        x_range   = x_max - x_min
-
-        # Largeur des graduations X (sous l'axe)
-        grad_w = max(_lf.measure(f"{x_min + i * x_range / 5:.2f}") for i in range(6))
-
-        # Largeur des valeurs affichées sur les lignes (ex: "123.45")
-        sample_val_w = _sf.measure(f"{global_max:.2f}")
-        _tmp.destroy()
-
-        TITLE_BAR_H   = 24
-        # Marge gauche : assez pour les labels de catégorie
-        MARGIN_LEFT   = int(max_label_w) + 20
-        # Marge droite : assez pour afficher la valeur max (w_high) sans coupure
-        MARGIN_RIGHT  = int(sample_val_w) + 16
-        MARGIN_TOP    = 50 + TITLE_BAR_H
-        # Marge bas : pour les graduations X et leur titre
-        MARGIN_BOTTOM = 55
-
-        # Hauteur par boîte
-        BOX_SLOT = 60
-        chart_h  = BOX_SLOT * len(data)
-
-        WIN_H = MARGIN_TOP + chart_h + MARGIN_BOTTOM
-        WIN_W = max(600, int(title_w) + 80,
-                    MARGIN_LEFT + int(grad_w) * 6 + MARGIN_RIGHT)
-
-        # ── Fenêtre fantôme ───────────────────────────────────────────────────
-        ghost = tk.Tk()
-        ghost.title(title)
-        ghost.geometry("1x1+-32000+-32000")
-        ghost.resizable(False, False)
-        ghost.attributes('-alpha', 0.01)
-        ghost.configure(bg='black')
-
-        root = tk.Toplevel(ghost)
-        root.title(title)
-        root.geometry(f"{WIN_W}x{WIN_H}+{x_pos}+{y_pos}")
-        root.configure(bg='black')
-        root.overrideredirect(True)
-        root.transient(ghost)
-
-        # ── Drag ──────────────────────────────────────────────────────────────
-        drag_state = {"x": 0, "y": 0, "dragging": False}
-
-        def on_drag_start(e):
-            drag_state["x"] = e.x_root; drag_state["y"] = e.y_root
-            drag_state["dragging"] = True
-
-        def on_drag_motion(e):
-            if not drag_state["dragging"]: return
-            dx = e.x_root - drag_state["x"]; dy = e.y_root - drag_state["y"]
-            drag_state["x"] = e.x_root;      drag_state["y"] = e.y_root
-            root.geometry(f"+{root.winfo_x()+dx}+{root.winfo_y()+dy}")
-
-        def on_drag_stop(e): drag_state["dragging"] = False
-
-        # ── Win32 ─────────────────────────────────────────────────────────────
-        root.update_idletasks()
-        hwnd = root.winfo_id(); ghost_hwnd = ghost.winfo_id()
-
-        if sys.platform.startswith('win'):
-            sx = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
-            sx = (sx | win32con.WS_EX_LAYERED | win32con.WS_EX_TOOLWINDOW) \
-                 & ~win32con.WS_EX_APPWINDOW
-            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, sx)
-            win32gui.SetLayeredWindowAttributes(
-                hwnd, win32api.RGB(0, 0, 0), 0, win32con.LWA_COLORKEY)
-            gx = win32gui.GetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE)
-            gx = (gx | win32con.WS_EX_APPWINDOW) & ~win32con.WS_EX_TOOLWINDOW
-            win32gui.SetWindowLong(ghost_hwnd, win32con.GWL_EXSTYLE, gx)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_HIDE)
-            win32gui.ShowWindow(ghost_hwnd, win32con.SW_SHOW)
-
-        def bring_to_front(e=None):
-            try:
-                root.lift(); root.focus_force()
-                win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
-                    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
-            except Exception: pass
-
-        ghost.bind("<Map>",     bring_to_front)
-        ghost.bind("<FocusIn>", bring_to_front)
-
-        def close_all():
-            root.destroy(); ghost.destroy()
-
-        # ── Canvas ────────────────────────────────────────────────────────────
-        canvas = tk.Canvas(root, width=WIN_W, height=WIN_H,
-                           bg='black', highlightthickness=0)
-        canvas.pack(fill='both', expand=True)
-
-        # Barre titre
-        tb  = canvas.create_rectangle(0, 0, WIN_W, TITLE_BAR_H,
-                                      fill='#1a1a1a', outline='#333333', width=1)
-        tbl = canvas.create_text(WIN_W/2, TITLE_BAR_H/2, text=title,
-                                 fill="#AAAAAA",
-                                 font=font.Font(family='Helvetica', size=9))
-        for item in (tb, tbl):
-            canvas.tag_bind(item, "<ButtonPress-1>",  on_drag_start)
-            canvas.tag_bind(item, "<B1-Motion>",       on_drag_motion)
-            canvas.tag_bind(item, "<ButtonRelease-1>", on_drag_stop)
-
-        # Bouton X
-        CS = 18; CX_btn = WIN_W - CS - 4; CY_btn = 3
-        cb = canvas.create_rectangle(CX_btn, CY_btn, CX_btn+CS, CY_btn+CS,
-                                     fill='#cc3333', outline='', width=0)
-        canvas.create_text(CX_btn+CS/2, CY_btn+CS/2, text="X", fill="white",
-                           font=font.Font(family='Helvetica', size=9, weight='bold'))
-
-        def on_click(e):
-            if CX_btn <= e.x <= CX_btn+CS and CY_btn <= e.y <= CY_btn+CS:
-                close_all()
-
-        def on_hover(e):
-            inside = CX_btn <= e.x <= CX_btn+CS and CY_btn <= e.y <= CY_btn+CS
-            canvas.itemconfig(cb, fill='#ff5555' if inside else '#cc3333')
-
-        canvas.bind("<ButtonPress-1>", on_click)
-        canvas.bind("<Motion>",        on_hover)
-
-        # ── Polices ───────────────────────────────────────────────────────────
-        title_font = font.Font(family='Helvetica', size=14, weight='bold')
-        label_font = font.Font(family='Helvetica', size=10)
-        small_font = font.Font(family='Helvetica', size=8)
-
-        chart_width  = WIN_W - MARGIN_LEFT - MARGIN_RIGHT
-        chart_height = WIN_H - MARGIN_TOP  - MARGIN_BOTTOM
-
-        # ── Axes ──────────────────────────────────────────────────────────────
-        # Axe X (horizontal, en bas)
-        canvas.create_line(MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           WIN_W - MARGIN_RIGHT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
-        # Axe Y (vertical, à gauche)
-        canvas.create_line(MARGIN_LEFT, MARGIN_TOP,
-                           MARGIN_LEFT, WIN_H - MARGIN_BOTTOM,
-                           fill="#FFFFFF", width=2)
-
-        # Titre principal
-        chart_title_y = TITLE_BAR_H + (MARGIN_TOP - TITLE_BAR_H) / 2
-        canvas.create_text(WIN_W/2, chart_title_y,
-                           text=title, fill="#FFFFFF", font=title_font)
-
-        # Titre axe X (bas)
-        canvas.create_text(WIN_W/2, WIN_H - 12,
-                           text=title_x_axis, fill="#FFFFFF", font=label_font)
-
-        # Titre axe Y (gauche, vertical) — ici c'est les catégories
-        canvas.create_text(12, WIN_H/2,
-                           text=title_y_axis, fill="#FFFFFF",
-                           font=label_font, angle=90)
-
-        # Graduations X + grille verticale
-        def val_to_x(v):
-            return MARGIN_LEFT + (v - x_min) / x_range * chart_width
-
-        x_step = x_range / 5
-        for i in range(6):
-            xv = x_min + i * x_step
-            xp = val_to_x(xv)
-            canvas.create_line(xp, WIN_H - MARGIN_BOTTOM,
-                               xp, WIN_H - MARGIN_BOTTOM + 5,
-                               fill="#FFFFFF", width=1)
-            canvas.create_text(xp, WIN_H - MARGIN_BOTTOM + 14,
-                               text=f"{xv:.2f}", fill="#FFFFFF",
-                               font=small_font, anchor='n')
-            if i > 0:
-                canvas.create_line(xp, MARGIN_TOP, xp, WIN_H - MARGIN_BOTTOM,
-                                   fill="#333333", width=1, dash=(4, 6))
-
-        # ── Couleurs thème ────────────────────────────────────────────────────
-        TC      = '#{:02x}{:02x}{:02x}'.format(*THEME_COLOR)
-        TC_DARK = '#{:02x}{:02x}{:02x}'.format(
-            int(THEME_COLOR[0]*0.4), int(THEME_COLOR[1]*0.4), int(THEME_COLOR[2]*0.4))
-        TC_MED  = '#{:02x}{:02x}{:02x}'.format(
-            int(THEME_COLOR[0]*0.12), int(THEME_COLOR[1]*0.12), int(THEME_COLOR[2]*0.12))
-
-        # ── Construction des boîtes horizontales ──────────────────────────────
-        labels_list = list(stats.keys())
-        BOX_H       = BOX_SLOT * 0.40   # hauteur visuelle de la boîte
-        WHISKER_H   = BOX_SLOT * 0.18   # hauteur des capuchons
-
-        boxes = []
-
-        for i, lbl in enumerate(labels_list):
-            w_low, q1, med, q3, w_high, outliers = stats[lbl]
-            cy = MARGIN_TOP + BOX_SLOT * (i + 0.5)   # centre Y de la boîte
-
-            # Positions X cibles
-            tx_wlow  = val_to_x(w_low)
-            tx_q1    = val_to_x(q1)
-            tx_med   = val_to_x(med)
-            tx_q3    = val_to_x(q3)
-            tx_whigh = val_to_x(w_high)
-            tx_med0  = val_to_x(med)   # point de départ animation
-
-            # Label de catégorie (axe Y gauche)
-            canvas.create_text(MARGIN_LEFT - 10, cy,
-                               text=lbl, fill="#FFFFFF",
-                               font=label_font, anchor='e')
-
-            # Ligne de séparation horizontale légère entre boîtes
-            if i > 0:
-                canvas.create_line(MARGIN_LEFT, cy - BOX_SLOT/2,
-                                   WIN_W - MARGIN_RIGHT, cy - BOX_SLOT/2,
-                                   fill="#222222", width=1)
-
-            # ── Éléments graphiques (tous partent de la médiane) ───────────
-            box_rect   = canvas.create_rectangle(
-                tx_med0, cy - BOX_H/2, tx_med0, cy + BOX_H/2,
-                fill=TC_MED, outline=TC, width=2)
-
-            med_line   = canvas.create_line(
-                tx_med0, cy - BOX_H/2, tx_med0, cy + BOX_H/2,
-                fill=TC, width=2)
-
-            whisk_low  = canvas.create_line(
-                tx_med0, cy, tx_med0, cy,
-                fill=TC_DARK, width=1, dash=(4, 3))
-
-            whisk_high = canvas.create_line(
-                tx_med0, cy, tx_med0, cy,
-                fill=TC_DARK, width=1, dash=(4, 3))
-
-            cap_low    = canvas.create_line(
-                tx_med0, cy - WHISKER_H/2, tx_med0, cy + WHISKER_H/2,
-                fill=TC, width=2)
-
-            cap_high   = canvas.create_line(
-                tx_med0, cy - WHISKER_H/2, tx_med0, cy + WHISKER_H/2,
-                fill=TC, width=2)
-
-            # ── Labels de valeur sur chaque ligne ─────────────────────────
-            # Positionnés au-dessus de la boîte, alignés sur leur ligne respective
-            LY = cy - BOX_H/2 - 5   # Y des labels (au-dessus de la boîte)
-
-            lbl_wlow  = canvas.create_text(tx_med0, LY, anchor='s',
-                text=f"{w_low:.2f}",  fill="#AAAAAA", font=small_font)
-            lbl_q1    = canvas.create_text(tx_med0, LY, anchor='s',
-                text=f"{q1:.2f}",    fill=TC,        font=small_font)
-            lbl_med   = canvas.create_text(tx_med,  LY, anchor='s',
-                text=f"{med:.2f}",   fill=TC,        font=small_font)
-            lbl_q3    = canvas.create_text(tx_med0, LY, anchor='s',
-                text=f"{q3:.2f}",    fill=TC,        font=small_font)
-            lbl_whigh = canvas.create_text(tx_med0, LY, anchor='s',
-                text=f"{w_high:.2f}", fill="#AAAAAA", font=small_font)
-
-            # Outliers
-            out_ids = []
-            for ov in outliers:
-                ox  = val_to_x(ov)
-                oid = canvas.create_oval(ox-3, cy-3, ox+3, cy+3,
-                                         fill='', outline=TC, width=1)
-                out_ids.append(oid)
-
-            boxes.append({
-                'cy': cy, 'LY': LY,
-                'box_rect': box_rect, 'med_line': med_line,
-                'whisk_low': whisk_low, 'whisk_high': whisk_high,
-                'cap_low': cap_low, 'cap_high': cap_high,
-                'lbl_wlow': lbl_wlow, 'lbl_q1': lbl_q1, 'lbl_med': lbl_med,
-                'lbl_q3': lbl_q3, 'lbl_whigh': lbl_whigh,
-                'out_ids': out_ids,
-                # cibles
-                'tx_wlow': tx_wlow, 'tx_q1': tx_q1,
-                'tx_q3':   tx_q3,   'tx_whigh': tx_whigh,
-                'tx_med':  tx_med,
-                # courants (animation depuis la médiane)
-                'cx_wlow': tx_med0, 'cx_q1': tx_med0,
-                'cx_q3':   tx_med0, 'cx_whigh': tx_med0,
-            })
-
-        # ── Animation ─────────────────────────────────────────────────────────
-        DELAY_MS = 16
-        EASE     = 0.08
-        THR      = 0.3
-
-        def animate():
-            done = True
-            for b in boxes:
-                cy  = b['cy']
-                LY  = b['LY']
-                bh  = BOX_H / 2
-                wh  = WHISKER_H / 2
-
-                for key_cur, key_tgt in (
-                    ('cx_q1',    'tx_q1'),
-                    ('cx_q3',    'tx_q3'),
-                    ('cx_wlow',  'tx_wlow'),
-                    ('cx_whigh', 'tx_whigh'),
-                ):
-                    diff = b[key_tgt] - b[key_cur]
-                    if abs(diff) < THR:
-                        b[key_cur] = b[key_tgt]
-                    else:
-                        b[key_cur] += diff * EASE
-                        done = False
-
-                cq1 = b['cx_q1'];  cq3 = b['cx_q3']
-                cwl = b['cx_wlow']; cwh = b['cx_whigh']
-                cmd = b['tx_med']   # médiane : fixe
-
-                canvas.coords(b['box_rect'],   cq1, cy-bh,  cq3, cy+bh)
-                canvas.coords(b['med_line'],   cmd, cy-bh,  cmd, cy+bh)
-                canvas.coords(b['whisk_low'],  cwl, cy,     cq1, cy)
-                canvas.coords(b['whisk_high'], cq3, cy,     cwh, cy)
-                canvas.coords(b['cap_low'],    cwl, cy-wh,  cwl, cy+wh)
-                canvas.coords(b['cap_high'],   cwh, cy-wh,  cwh, cy+wh)
-
-                # Mise à jour positions labels
-                canvas.coords(b['lbl_wlow'],  cwl, LY)
-                canvas.coords(b['lbl_q1'],    cq1, LY)
-                canvas.coords(b['lbl_q3'],    cq3, LY)
-                canvas.coords(b['lbl_whigh'], cwh, LY)
-                # lbl_med est fixe, déjà positionné
-
-            if not done:
-                root.after(DELAY_MS, animate)
-
-        root.after(200, animate)
-
-        # ── Capture & clipboard ───────────────────────────────────────────────
-        def capture_transparent_png():
-            root.update_idletasks()
-            hwnd_dc = win32gui.GetWindowDC(hwnd)
-            mfc_dc  = win32ui.CreateDCFromHandle(hwnd_dc)
-            save_dc = mfc_dc.CreateCompatibleDC()
-            bmp     = win32ui.CreateBitmap()
-            bmp.CreateCompatibleBitmap(mfc_dc, WIN_W, WIN_H)
-            save_dc.SelectObject(bmp)
-            ctypes.windll.user32.PrintWindow(hwnd, save_dc.GetSafeHdc(), 0x2)
-            bmp_info = bmp.GetInfo(); bmp_bits = bmp.GetBitmapBits(True)
-            img = Image.frombuffer('RGB',
-                (bmp_info['bmWidth'], bmp_info['bmHeight']),
-                bmp_bits, 'raw', 'BGRX', 0, 1).convert("RGBA")
-            win32gui.DeleteObject(bmp.GetHandle())
-            save_dc.DeleteDC(); mfc_dc.DeleteDC()
-            win32gui.ReleaseDC(hwnd, hwnd_dc)
-            pixels = img.load()
-            for py in range(img.height):
-                for px in range(img.width):
-                    r, g, b, a = pixels[px, py]
-                    if r <= 15 and g <= 15 and b <= 15:
-                        pixels[px, py] = (0, 0, 0, 0)
-            return img
-
-        def copy_to_clipboard(img):
-            png_buf = io.BytesIO(); img.save(png_buf, format="PNG")
-            CF_PNG  = win32clipboard.RegisterClipboardFormat("PNG")
-            dib_buf = io.BytesIO()
-            bg = Image.new("RGB", img.size, (0, 0, 0))
-            bg.paste(img, mask=img.split()[3]); bg.save(dib_buf, format="BMP")
-            win32clipboard.OpenClipboard()
-            try:
-                win32clipboard.EmptyClipboard()
-                win32clipboard.SetClipboardData(CF_PNG, png_buf.getvalue())
-                win32clipboard.SetClipboardData(win32con.CF_DIB, dib_buf.getvalue()[14:])
-            finally:
-                win32clipboard.CloseClipboard()
-
-        def on_ctrl_c(e=None): copy_to_clipboard(capture_transparent_png())
-        def on_ctrl_x(e=None):
-            copy_to_clipboard(capture_transparent_png())
-            root.after(50, close_all)
-
-        root.bind("<Control-c>",  on_ctrl_c)
-        root.bind("<Control-x>",  on_ctrl_x)
-        ghost.bind("<Control-c>", on_ctrl_c)
-        ghost.bind("<Control-x>", on_ctrl_x)
-
-        ghost.mainloop()
-
-    threading.Thread(target=_run, daemon=True).start()
+# ── Exemple ───────────────────────────────────────────────────────────────────
 
 loadPrint()#c
 
 def createChart( chart: str, title: str, data: dict, x_axis_title: str, y_axis_title: str ):
     try:
-        if chart == "bandChart":
+        if chart in ("bandChart"):
             bandChart( title, data, x_axis_title, y_axis_title )
         elif chart == "pieChart":
             pieChart( title, data )
@@ -6547,10 +6208,7 @@ def chat():
                         elif tool["name"] == "getTime":
                             result, do_response = getTime()
                         elif tool["name"] == "createChart":
-                            if fast_called:
-                                result, do_response = "Erreur lors de la création du diagramme, veuillez aller en conversation longue pour l'affichage du diagramme", True
-                            else:
-                                result, do_response = createChart( params["type"], params["title"], params["data"], params["x-axis-title"], params["y-axis-title"] )
+                            result, do_response = createChart( params["type"], params["title"], params["data"], params["x-axis-title"], params["y-axis-title"] )
                         elif tool["name"] == "createWidget":
                             if WIFI:
                                 result, do_response = createWidget( params["description"] )
