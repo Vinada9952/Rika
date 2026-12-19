@@ -2078,40 +2078,66 @@ def checkAudioCall():
         # print( f"check if called by audio : {called=}" )
         if not called:
             print( "..." )
-            # question = Sound.listen()
-            question = Sound.listenSR()
 
-            if type( question ) == str:
-                formatted = question.translate( str.maketrans( '', '', poncuation ) )
-                calls = formatted.lower().split( ' ' )
-                for call_name in call_names:
+            if WHISPER_MODEL == None:
+                question = Sound.listenSR()
+
+                if type( question ) == str:
+                    formatted = question.translate( str.maketrans( '', '', poncuation ) )
+                    calls = formatted.lower().split( ' ' )
+                    for call_name in call_names:
+                        for call in calls:
+                            if call.lower() == call_name.lower():
+                                log(
+                                    "call name found",
+                                    json.dumps(
+                                        {
+                                            "full": question,
+                                            "detected": call_name,
+                                            "all": call_names,
+                                            "agent": ASSISTANT_NAME
+                                        },
+                                        indent=4
+                                    ),
+                                    "info"
+                                )
+                                prompt = question.lower().replace( call_name.lower(), ASSISTANT_NAME )
+                                if len( calls ) > 1:
+                                    fast_called = True
+                                    print( prompt )
+                                called = True
+                                break
+                        if called:
+                            break
+                if not called:
+                    print( question )
+                if called and not fast_called:
+                    print( ASSISTANT_NAME )
+            elif WHISPER_MODEL:
+                
+                question = Sound.listenSRWhisper()
+
+                if type( question ) == str:
+                    formatted = question.translate( str.maketrans( '', '', poncuation ) )
+                    calls = formatted.lower().split( ' ' )
                     for call in calls:
-                        if call.lower() == call_name.lower():
-                            log(
-                                "call name found",
-                                json.dumps(
-                                    {
-                                        "full": question,
-                                        "detected": call_name,
-                                        "all": call_names,
-                                        "agent": ASSISTANT_NAME
-                                    },
-                                    indent=4
-                                ),
-                                "info"
-                            )
-                            prompt = question.lower().replace( call_name.lower(), ASSISTANT_NAME )
+                        if call == ASSISTANT_NAME:
+                            prompt = question
                             if len( calls ) > 1:
                                 fast_called = True
                                 print( prompt )
                             called = True
                             break
-                    if called:
-                        break
-            if not called:
-                print( question )
-            if called and not fast_called:
-                print( ASSISTANT_NAME )
+                if not called:
+                    print( question )
+                if called and not fast_called:
+                    print( ASSISTANT_NAME )
+
+                    
+                if not called:
+                    print( question )
+                if called and not fast_called:
+                    print( ASSISTANT_NAME )
         else:
             time.sleep( 1 )
 
