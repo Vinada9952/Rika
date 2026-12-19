@@ -18,6 +18,7 @@
 - [ ] open on main screen
 - [ ] assistant can send documents in mails
 - [ ] create PDF
+- [ ] Reconnize talking person
 - [ ] ui to change settings
 - [ ] tool custom python script
 - [ ] getPerformance tool or performance widget
@@ -44,7 +45,6 @@
 - [ ] optimise Rika with RAM
 - [ ] Put sound in gui.py
 - [ ] secure passwords with encryption
-- [ ] add sound when user can speak
 
 ---
 
