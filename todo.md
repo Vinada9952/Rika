@@ -29,6 +29,7 @@
 - [ ] user can choose language
 - [ ] add custom commands/script tools with approval level (no scripts/llm approval/all approved)
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
+- [ ] Compatibility app opening (file path not mine, but compatible with all computers)
 - [ ] just remove no-wifi support because it is too buggy and slow
 - [ ] Play music on phone
 - [ ] Rika API for tools and other scripts
