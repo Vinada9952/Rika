@@ -369,10 +369,51 @@ WHISPER_MODEL_LOCK = threading.Lock()
 WHISPER_TRANSCRIPTION_LOCK = threading.Lock()
 LANGUAGE = "fr"
 
+
+WHISPER_DLL_DIRECTORY_HANDLES = []
+
+
+def register_faster_whisper_dll_directories():
+    if not hasattr(os, "add_dll_directory"):
+        return
+
+    dll_directories = set()
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        cuda_root = os.path.join(local_app_data, "Programs", "CUDA")
+        if os.path.isdir(cuda_root):
+            for version in os.listdir(cuda_root):
+                bin_directory = os.path.join(cuda_root, version, "bin")
+                if os.path.isfile(os.path.join(bin_directory, "cublas64_12.dll")):
+                    dll_directories.add(bin_directory)
+
+    for path in os.environ.get("PATH", "").split(os.pathsep):
+        if path and (
+            os.path.isfile(os.path.join(path, "cublas64_12.dll"))
+            or os.path.isfile(os.path.join(path, "cudnn64_9.dll"))
+        ):
+            dll_directories.add(path)
+
+    try:
+        import nvidia.cudnn
+    except ModuleNotFoundError as error:
+        if error.name not in ("nvidia", "nvidia.cudnn"):
+            raise
+    else:
+        cudnn_directory = os.path.join(nvidia.cudnn.__path__[0], "bin")
+        if os.path.isfile(os.path.join(cudnn_directory, "cudnn64_9.dll")):
+            dll_directories.add(cudnn_directory)
+
+    WHISPER_DLL_DIRECTORY_HANDLES.extend(
+        os.add_dll_directory(path) for path in sorted(dll_directories)
+    )
+
+
 loadPrint()#c
 
 class Sound:
     def listenSRWhisper() -> str | int:
+        hearing_vocabulary = f"{ASSISTANT_NAME}, {USERNAME}, Vinada9952"
         def _get_whisper_model():
             global WHISPER_MODEL_INSTANCE, WHISPER_MODEL_DEVICE
             with WHISPER_MODEL_LOCK:
@@ -388,6 +429,7 @@ class Sound:
                                 "Le nom du modèle Faster-Whisper après « fw- » est vide."
                             )
 
+                        register_faster_whisper_dll_directories()
                         from faster_whisper import WhisperModel
 
                         device = os.environ.get("WHISPER_DEVICE", "auto").lower()
@@ -455,7 +497,7 @@ class Sound:
                     model = _get_whisper_model()
                     prompt = (
                         "Transcription de commandes vocales générales, langage naturel.\n"
-                        f"Liste de mot de vocabulaire possible : {ASSISTANT_NAME}"
+                        f"Liste de mot de vocabulaire possible : {hearing_vocabulary}"
                     )
                     try:
                         segments, _ = model.transcribe(
@@ -494,7 +536,7 @@ class Sound:
                     tmp_path,
                     language=LANGUAGE,
                     fp16=False,
-                    initial_prompt=f"Transcription de commandes vocales générales, langage naturel.\nListe de mot de vocabulaire possible : {ASSISTANT_NAME}",
+                    initial_prompt=f"Transcription de commandes vocales générales, langage naturel.\nListe de mot de vocabulaire possible : {hearing_vocabulary}",
                 )
                 return result["text"].strip()
             except Exception as error:
@@ -535,29 +577,33 @@ Règles STRICTES :
 - Si 2 mots peuvent être valides dans un même contexte, privilégie Whisper
 - Corrige les erreurs évidentes
 - Phrase courte et naturelle
-- Aucune explication
+- Réponds uniquement avec la phrase finale corrigée, sur une seule ligne.
+- N'affiche aucune analyse, aucun raisonnement, aucune justification ni aucun commentaire.
+- N'ajoute ni titre, ni étiquette, ni Markdown, ni guillemets.
+- Garde ta comparaison entre SR et Whisper pour toi.
 - Rapproche-toi le plus possible de SR
 - Tu travailles pour la reconnaissance d'un agent IA qui s'appelle {ASSISTANT_NAME}
 - Si SR et whisper sont trop différent, priorise la logique de la phrase de SR
-
-Comment travailler :
-1. Découpe les deux phrases en syllabes
-2. Compare les syllabes entre les deux phrases
-3. Trouve les syllabes homologues entre les deux phrases
-4. Remets les syllabes en mots et reconstruis la phrase en sélectionnant les homologues. Des syllabes homologues ne peuvent pas se retrouver dans la sortie.
+- Garde toujours le mot {ASSISTANT_NAME} quand whisper le détecte comme un nom
+- Si SR et Whisper sont trop différent l'un de l'autre, return SR
+- Liste de mot de vocabulaire accepté : {hearing_vocabulary}
 
 Exemples :
 - SR: quelle est la meilleure couche dans Minecraft pour trouver de la NASA right
 - WHISPER: La meilleure couche en main raft pour trouver de la netherite ?
-- result : Quelle est la meilleur couche dans Minecraft pour trouver le la netherite ? // Mots mal compris, contexte : minecraft, donc Minecraft et Netherite sont à reconstruire
+Quelle est la meilleur couche dans Minecraft pour trouver le la netherite ?
 
 - SR : ceci est un test
 - WHISPER : CCE artiste
-- result : Ceci est un test. // Trop différent, donc on garde la logique de SR
+Ceci est un test.
 
 - SR : Richard, envoie une email
 - WHISPER : {ASSISTANT_NAME}, envoie un email
-- result : {ASSISTANT_NAME}, envoie un email. // {ASSISTANT_NAME} est le nom de l'agent IA, donc on garde Whisper
+{ASSISTANT_NAME}, envoie un email.
+
+- SR : Richard
+- WHISPER : Ciao
+Richard
 """
 
             prompt = f"""
@@ -566,8 +612,6 @@ SR:
 
 Whisper:
 {whisper_text}
-
-Phrase finale:
 """
 
             return Model.askModel(
@@ -1699,7 +1743,7 @@ loadPrint()#c
 base_message = f"""
 Tu t'appelles {ASSISTANT_NAME}.
 
-Tu es développée par Vincent Tuê Minh Boucher.
+Tu es développée par Vincent Tuê Minh Boucher (Vinada9952).
 
 Ton utilisateur est {USERNAME}
 
@@ -2079,65 +2123,42 @@ def checkAudioCall():
         if not called:
             print( "..." )
 
-            if WHISPER_MODEL == None:
+            if WHISPER_MODEL:
+                question = Sound.listenSRWhisper()
+            else:
                 question = Sound.listenSR()
 
-                if type( question ) == str:
-                    formatted = question.translate( str.maketrans( '', '', poncuation ) )
-                    calls = formatted.lower().split( ' ' )
-                    for call_name in call_names:
-                        for call in calls:
-                            if call.lower() == call_name.lower():
-                                log(
-                                    "call name found",
-                                    json.dumps(
-                                        {
-                                            "full": question,
-                                            "detected": call_name,
-                                            "all": call_names,
-                                            "agent": ASSISTANT_NAME
-                                        },
-                                        indent=4
-                                    ),
-                                    "info"
-                                )
-                                prompt = question.lower().replace( call_name.lower(), ASSISTANT_NAME )
-                                if len( calls ) > 1:
-                                    fast_called = True
-                                    print( prompt )
-                                called = True
-                                break
-                        if called:
-                            break
-                if not called:
-                    print( question )
-                if called and not fast_called:
-                    print( ASSISTANT_NAME )
-            elif WHISPER_MODEL:
-                
-                question = Sound.listenSRWhisper()
-
-                if type( question ) == str:
-                    formatted = question.translate( str.maketrans( '', '', poncuation ) )
-                    calls = formatted.lower().split( ' ' )
+            if type( question ) == str:
+                formatted = question.translate( str.maketrans( '', '', poncuation ) )
+                calls = formatted.lower().split( ' ' )
+                for call_name in call_names:
                     for call in calls:
-                        if call == ASSISTANT_NAME:
-                            prompt = question
+                        if call.lower() == call_name.lower():
+                            log(
+                                "call name found",
+                                json.dumps(
+                                    {
+                                        "full": question,
+                                        "detected": call_name,
+                                        "all": call_names,
+                                        "agent": ASSISTANT_NAME
+                                    },
+                                    indent=4
+                                ),
+                                "info"
+                            )
+                            prompt = question.lower().replace( call_name.lower(), ASSISTANT_NAME )
                             if len( calls ) > 1:
                                 fast_called = True
                                 print( prompt )
                             called = True
                             break
-                if not called:
-                    print( question )
-                if called and not fast_called:
-                    print( ASSISTANT_NAME )
-
-                    
-                if not called:
-                    print( question )
-                if called and not fast_called:
-                    print( ASSISTANT_NAME )
+                    if called:
+                        break
+            if not called:
+                print( question )
+            if called and not fast_called:
+                print( ASSISTANT_NAME )
         else:
             time.sleep( 1 )
 
