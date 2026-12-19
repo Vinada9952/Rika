@@ -27,6 +27,7 @@
 - [ ] connect framextv.xyz
 - [ ] web, android mac and linux version
 - [ ] user can choose language
+- [ ] add custom commands/script tools with approval level (no scripts/llm approval/all approved)
 - [ ] main Rika server and external ui client that connects on main server (and other web memory server) for easier use and memory consumption
 - [ ] just remove no-wifi support because it is too buggy and slow
 - [ ] Play music on phone
@@ -36,6 +37,7 @@
 - [ ] add sound/image indicator when user can speak
 - [ ] agent can take note
 - [ ] optimise Rika with RAM
+- [ ] Put sound in gui.py
 - [ ] secure passwords with encryption
 - [ ] add sound when user can speak
 
