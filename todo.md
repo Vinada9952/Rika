@@ -14,6 +14,7 @@
 - [ ] connect to school portal
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
 - [ ] make assistant resume video screenshot or webcam
+- [ ] open on main screen
 - [ ] assistant can send documents in mails
 - [ ] ui to change settings
 - [ ] tool custom python script
