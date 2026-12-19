@@ -1172,7 +1172,7 @@ loadPrint()#c
 
 CACHE_PATH = settings["directories"]["cache"]["cache"]
 DEBUG_PATH = settings["directories"]["debug"]
-
+WIDGET_PATH = settings["directories"]["cache"]["widgets"]
 
 loadPrint()#c
 
@@ -4220,7 +4220,7 @@ def createChart( chart: str, title: str, data: dict, x_axis_title: str, y_axis_t
 
 loadPrint()#c
 
-def widget( prompt, script: str = "script.py" ):
+def widget( prompt, script: str = WIDGET_PATH ):
     config = f"""
 Tu es un expert Python qui génère des widgets graphiques avec tkinter sur Windows 11 (Python 3.12).
 

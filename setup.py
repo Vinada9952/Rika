@@ -223,7 +223,8 @@ base_settings = {
             "screenshots": "./cache/screenshots/",
             "cache": "./cache/",
             "webcam": "./cache/captured.jpg",
-            "log": "./cache/log.json"
+            "log": "./cache/log.json",
+            "widgets": "./cache/widget.py"
         },
         "debug": "./debug/",
         "assets": {

@@ -45,6 +45,7 @@
 ---
 
 - [x] use faster whisper small for STT
+- [x] widget script in cache
 - [x] put omniroute server adress in settings
 - [x] Whisper model choice in settings and setup
 - [x] fix stt with whisper + SpeechRecognition
