@@ -27,3 +27,5 @@ usernote.txt
 script.py
 **/hide/
 *.bak
+.venv/
+target/
