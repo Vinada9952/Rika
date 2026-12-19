@@ -4,6 +4,7 @@
 - [ ] Fix vision model
 - [ ] fix websearch
 - [ ] fix notUnderstand
+- [ ] fix when not call and search for call, it doesn't use llm fusion
 - [ ] fix createChart
 
 ---
@@ -16,6 +17,7 @@
 - [ ] make assistant resume video screenshot or webcam
 - [ ] open on main screen
 - [ ] assistant can send documents in mails
+- [ ] create PDF
 - [ ] ui to change settings
 - [ ] tool custom python script
 - [ ] getPerformance tool or performance widget
