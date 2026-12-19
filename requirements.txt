@@ -1,10 +1,11 @@
-pydubfaster_whisper
+pydub
+faster-whisper
 SpeechRecognition
 duckduckgo-search
 edge-tts>=7.3.0
 openai-whisper
 opencv-python
-pyaudiowpatch
+pyaudiowpatch; sys_platform == "win32"
 sounddevice
 numpy<2.5
 pyautogui
@@ -14,9 +15,8 @@ requests
 geocoder
 shazamio
 keyboard
-pywin32
+pyaudiowpatch; sys_platform == "win32"
 spotipy
-logging
 pyaudio
 Pillow
 pygame
@@ -29,4 +29,3 @@ scipy
 plyer
 groq
 mss
-tk
