@@ -20,6 +20,7 @@
 - [ ] getPerformance tool or performance widget
 - [ ] make wake shortcut start prompt every time or be able to close prompt when prompt ui is open
 - [ ] make web version
+- [ ] keyboard-mouse interaction
 - [ ] put mic on ui side so that server can focus on llm and tool processing
 - [ ] put camera and screenshot on ui side so that client can actually see stuff
 - [ ] Add alarms
