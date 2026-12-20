@@ -17,7 +17,6 @@ from typing import List, Dict
 from bs4 import BeautifulSoup
 from shazamio import Shazam
 from tkinter import font
-import pywintypes
 import soundfile as sf
 import win32clipboard
 from groq import Groq
@@ -27,6 +26,7 @@ import tkinter as tk
 import numpy as np
 import webbrowser
 import statistics
+import pywintypes
 import subprocess
 import threading
 import traceback
