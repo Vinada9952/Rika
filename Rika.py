@@ -2646,7 +2646,7 @@ def fetchURLContent( url ):
     if not Model.Verification.isLink( url ):
         log(
             "fetchURLContent",
-            f"Aucune URL fournie ou mauvaise url : {url}"
+            f"Aucune URL fournie ou mauvaise url : {url}",
             "warning"
         )
         return f"Aucune adresse web fournie ou syntaxe du lien non respecté ({url=}). Est ce que c'est bien un lien ?", True
