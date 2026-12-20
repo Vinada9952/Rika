@@ -6,6 +6,7 @@
 - [ ] fix notUnderstand
 - [ ] fix when not call and search for call, it doesn't use llm fusion
 - [ ] fix createChart
+- [ ] when tool error, don't block the agent
 
 ---
 
