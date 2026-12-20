@@ -1,6 +1,5 @@
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [ ] fix fast_called with diagram
-- [ ] fix websearch
 - [ ] fix notUnderstand
 - [ ] fix when not call and search for call, it doesn't use llm fusion
 - [ ] when tool error, don't block the agent
@@ -13,7 +12,6 @@
 - [ ] connect to school portal
 - [ ] time for the user to refuse a prompt or the ai to find unintended prompts
 - [ ] make assistant resume video screenshot or webcam
-- [ ] Add website URL context
 - [ ] open on main screen
 - [ ] assistant can send documents in mails
 - [ ] create PDF
@@ -47,9 +45,11 @@
 
 ---
 
+- [x] Add website URL context
 - [x] Fix vision model
 - [x] use faster whisper small for STT
 - [x] widget script in cache
+- [x] fix websearch
 - [x] fix webcam index
 - [x] fix createChart
 - [x] put omniroute server adress in settings

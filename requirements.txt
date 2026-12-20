@@ -5,6 +5,7 @@ edge-tts>=7.3.0
 openai-whisper
 opencv-python
 pyaudiowpatch
+uiautomation
 sounddevice
 numpy<2.5
 pyautogui

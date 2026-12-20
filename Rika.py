@@ -16,6 +16,7 @@ from plyer import notification
 from typing import List, Dict
 from bs4 import BeautifulSoup
 from shazamio import Shazam
+import uiautomation as auto
 from tkinter import font
 import soundfile as sf
 import win32clipboard
@@ -1931,6 +1932,25 @@ OUTILS DISPONIBLES :
     -> Fait moi un rapport...
     -> Affiche moi un résumé...
 
+- fetchURLContent
+  - Permet d'obtenir le contenu textuel d'une page web via l'url
+  - À utiliser lors de l'analyse d'un lien, pour les recherches web, utiliser webSearch à la place
+  - Si une erreur survient avec cet outil, fait part à l'utilisateur de l'erreur et du code d'erreur
+  - À utiliser avec le retour de l'outil getActiveURL
+  - params:
+    -> url (string): url de la page web
+
+- getActiveURL
+  - Permet d'obtenir l'url http ou https ouverte dans le navigateur mis en focus par l'utilisateur
+  - À utiliser pour aller chercher un lien pour aller faire une recherche
+  - À utiliser avec fetchURLContent pour obtenir le contenu du site web
+  - Il se peut que l'adresse web soit privée, dans ce cas utilise analyseNewImage pour avoir le plus de détail de la page web affiché à l'écran
+  - S'il n'y a pas d'adresse web, aucune utilité d'utiliser analyseNewImage, fait juste dire que tu en trouves pas
+  - exemple d'utilisation:
+    -> Résume moi cette page web
+    -> Explique moi cet article
+    -> Lis-moi la page web
+
 - webSearch
   - Faire une recherche sur le web
   - params:
@@ -2066,6 +2086,8 @@ RÈGLES IMPORTANTES :
 - Ne fait JAMAIS de résumé de conversation, sauf quand je te le demande.
 - Si une action est requise (ex: envoyer un email, ouvrir une app, ouvrir un lien, analyser une image), la réponse est invalide si aucun outil n'est appelé.
 - Dès que tu reçois un email, dit le à l'utilisateur et un résumé de son contenu, et fait le pour chaque email. Si l'utilisateur n'a pas reçu d'email, n'en parle pas
+- Si tu as reçu des emails ou que l'utilisateur en a reçu, résume-le en plus d'exécuter l'action que l'utilisateur te demande
+- Pour résumer les emails à l'utilisateur, commence la phrase par : Vous avez reçu des couriels
 - Il est INTERDIT de simuler une action dans le message sans appeler l'outil correspondant.
 - Si une action est nécéssaire, ne te contente pas juste de répondre, FAIT l'action
 - Ne met pas de mise en page ou des choses dans le genre pour faire des tableaux, titres en gras, ressort un texte simple destiné à être affiché dans le terminal
@@ -2615,6 +2637,107 @@ def image_to_base64( path ):
 
 loadPrint()#c
 
+def fetchURLContent( url ):
+    log(
+        "fetchURLContent",
+        {"url": url, "status": "Fetching URL"},
+        "info"
+    )
+    if not Model.Verification.isLink( url ):
+        log(
+            "fetchURLContent",
+            f"Aucune URL fournie ou mauvaise url : {url}"
+            "warning"
+        )
+        return f"Aucune adresse web fournie ou syntaxe du lien non respecté ({url=}). Est ce que c'est bien un lien ?", True
+    resp = requests.get( url )
+    log(
+        "fetchURLContent",
+        {"url": url, "status_code": resp.status_code},
+        "info" if resp.status_code == 200 else "warning"
+    )
+    
+    if resp.status_code == 200:
+        soup = BeautifulSoup( resp.text, 'html.parser' )
+        log(
+            "fetchURLContent",
+            {"url": url, "html_length": len(resp.text), "status": "HTML parsed"},
+            "info"
+        )
+
+        content = Model.askModel(
+            verification=Model.Verification.rawResponse,
+            conversation=[
+                {
+                    "role": "user",
+                    "content": f"""
+Tu es un modèle qui travaille dans un web page scrapper.
+Tu dois retourner uniquement le contenu textuel de la page HTML, donc enlève tous les scripts et javascript.
+Pour la mise en forme, met du Markdown dans le texte retourné.
+Ne retourne rien d'autre.
+---
+Contenu de la page web :
+{soup}
+"""
+                }
+            ]
+        )
+
+        log(
+            "fetchURLContent",
+            {"url": url, "content_length": len(content) if content else 0, "status": "Content extracted"},
+            "info"
+        )
+        return f"Voici le texte de la page web. Fait ce que {USERNAME} veut que tu fasses avec :\n" + content, True
+    else:
+        log(
+            "fetchURLContent",
+            {"url": url, "status_code": resp.status_code, "status": "Request failed"},
+            "warning"
+        )
+        return f"Erreur, code de retour : {resp.status_code}", True
+
+loadPrint()#c
+
+def getActiveURL():
+    window = auto.GetForegroundControl()
+    if not window:
+        log(
+            "getActiveURL",
+            "No URL or window",
+            "info"
+        )
+        print( "Aucune navigateur trouvé" )
+        return "Aucun navigateur ouvert", True
+
+    stack = [window]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (auto.EditControl, auto.ComboBoxControl)):
+            vp = node.GetValuePattern()
+            val = (vp.Value or "") if vp else ""
+            if val.startswith(("http://", "https://")):
+                print( f"active URL : {val.strip()}" )
+                log(
+                    "getActiveURL",
+                    "URL gotten, it is " + val.strip(),
+                    "info"
+                )
+                return val.strip(), True
+
+        for child in node.GetChildren():
+            stack.append(child)
+
+    log(
+        "getActiveURL",
+        "No URL",
+        "info"
+    )
+    print( "Aucun url trouvé" )
+    return "Aucun url trouvé", True
+
+loadPrint()#c
+
 # def webSearch( query: str ):
 #     for i in range( MAX_RETRIES ):
 #         try:
@@ -2653,7 +2776,7 @@ def webSearch(query):
     """
 
     try:
-        return Model.askWebModel( query ), True
+        return f"Voici les résultats de la recherche web effectué par un autre modèle. Fait ce que {USERNAME} te demande de faire avec : " + Model.askWebModel( query ), True
     except NoResponseError:
         return "Aucun résultat trouvé.", True
 
@@ -6193,6 +6316,13 @@ def chat():
                         elif tool["name"] == "sendEmail":
                             if WIFI:
                                 result, do_response = sendEmail( params["receiver"], params["subject"], params["content"] )
+                            else:
+                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                        elif tool["name"] == "getActiveURL":
+                            result, do_response = getActiveURL()
+                        elif tool["name"] == "fetchURLContent":
+                            if WIFI:
+                                result, do_response = fetchURLContent( params["url"] )
                             else:
                                 result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
                         elif tool["name"] == "openLink":
