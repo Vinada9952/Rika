@@ -1,6 +1,5 @@
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [ ] fix fast_called with diagram
-- [ ] Fix vision model
 - [ ] fix websearch
 - [ ] fix notUnderstand
 - [ ] fix when not call and search for call, it doesn't use llm fusion
@@ -48,6 +47,7 @@
 
 ---
 
+- [x] Fix vision model
 - [x] use faster whisper small for STT
 - [x] widget script in cache
 - [x] fix webcam index
