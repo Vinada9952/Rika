@@ -1112,6 +1112,7 @@ loadPrint()#c
 # Vision settings
 SCREENSHOT_DIR = settings["directories"]["cache"]["screenshots"]
 WEBCAM_PATH = settings["directories"]["cache"]["webcam"]
+WEBCAM_PORT = settings["webcam-port-id"]
 
 loadPrint()#c
 
@@ -2080,25 +2081,6 @@ loadPrint()#c
 for file in os.listdir( SCREENSHOT_DIR ):
     os.remove( os.path.join( SCREENSHOT_DIR, file ) )
 os.makedirs( SCREENSHOT_DIR, exist_ok=True )
-
-loadPrint()#c
-
-def getCameraIndex( search ):
-    return 0 # FIXME
-
-    devices = FilterGraph().get_input_devices()
-
-    available_cameras = {}
-
-    for device_index, device_name in enumerate( devices ):
-        available_cameras[device_index] = device_name
-
-    for index, name in available_cameras.items():
-        if name.find( search ) != -1:
-            return index
-
-    return -1
-
 
 loadPrint()#c
 
@@ -5714,13 +5696,41 @@ def getImage( type ):
         return f"Screenshot capturé de l'écran {i}"
 
     if type == "webcam":
-        cap = cv2.VideoCapture( getCameraIndex( "USB" ) )
-        ret, frame = cap.read()
-        if not ret:
-            return "Erreur webcam"
-        cap.release()
-        cv2.imwrite( WEBCAM_PATH, frame )
-        return "Image webcam capturée"
+            cap = cv2.VideoCapture( WEBCAM_PORT )
+            
+            if not cap.isOpened():
+                cap = cv2.VideoCapture( 0 )
+    
+            ret, frame = None, None
+    
+            for i in range( 10 ):
+                ret, frame = cap.read()
+                cv2.waitKey( 1 )
+    
+            average_color = frame.mean( axis=0 ).mean( axis=0 )
+            average_color = (
+                int( tuple( average_color )[0] ),
+                int( tuple( average_color )[1] ),
+                int( tuple( average_color )[2] )
+            )
+    
+            average_color = sum( average_color )/3
+    
+            print( average_color )
+    
+            if average_color < 10 or not ret:
+                cap = cv2.VideoCapture( 0 )
+            
+            for i in range( 10 ):
+                    ret, frame = cap.read()
+                    cv2.waitKey( 1 )
+    
+            if not ret:
+                return "Erreur webcam"
+            
+            cap.release()
+            cv2.imwrite( WEBCAM_PATH, frame )
+            return "Image webcam capturée"
 
     return "Type invalide"
 

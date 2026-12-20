@@ -58,7 +58,7 @@ class Field:
 
     # -- JSON -> widget
     def load(self, data):
-        v = get_path(data, self.path)
+        v = get_path(data, self.path, self.extra.get("default"))
         k = self.kind
         if k == "bool":
             self.var.set(bool(v))
@@ -263,13 +263,15 @@ class SettingsApp(tk.Tk):
         return f
 
     def entry(self, parent, label, path, kind="str", secret=False, browse=None,
-              values=None, null_label=None, hint=None):
+              values=None, null_label=None, hint=None, default=None):
         row = parent.grid_size()[1]
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=3)
         f = self._add_field(path, label, kind)
         f.var = tk.StringVar()
         if kind == "choice_null":
             f.extra["null_label"] = null_label
+        if default is not None:
+            f.extra["default"] = default
         if values:
             w = ttk.Combobox(parent, textvariable=f.var, values=values,
                              state="readonly" if kind == "choice_null" else "normal")
@@ -351,6 +353,9 @@ class SettingsApp(tk.Tk):
         self.entry(t, "Clé API", ("api", "api-key"), secret=True)
         self.entry(t, "Essais max", ("api", "max-api-retries"), kind="int")
         self.entry(t, "URL OmniRoute", ("server", "omniroute"))
+        self._section(t, "Webcam")
+        self.entry(t, "Numéro de la webcam", ("webcam-port-id",), kind="int", default=1,
+                   hint="Index de la caméra (0 = première, 1 = deuxième…)")
         self._section(t, "Interface")
         self.check(t, "Notifications", ("gui", "notifications"))
         self.entry(t, "Port de communication", ("gui", "communication-port"), kind="int")

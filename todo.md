@@ -1,4 +1,3 @@
-- [ ] fix webcam index
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [ ] fix fast_called with diagram
 - [ ] Fix vision model
@@ -52,6 +51,7 @@
 
 - [x] use faster whisper small for STT
 - [x] widget script in cache
+- [x] fix webcam index
 - [x] put omniroute server adress in settings
 - [x] Whisper model choice in settings and setup
 - [x] fix stt with whisper + SpeechRecognition
