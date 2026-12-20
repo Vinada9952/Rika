@@ -4,7 +4,6 @@
 - [ ] fix websearch
 - [ ] fix notUnderstand
 - [ ] fix when not call and search for call, it doesn't use llm fusion
-- [ ] fix createChart
 - [ ] when tool error, don't block the agent
 
 ---
@@ -52,6 +51,7 @@
 - [x] use faster whisper small for STT
 - [x] widget script in cache
 - [x] fix webcam index
+- [x] fix createChart
 - [x] put omniroute server adress in settings
 - [x] Whisper model choice in settings and setup
 - [x] fix stt with whisper + SpeechRecognition
