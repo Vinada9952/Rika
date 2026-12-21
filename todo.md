@@ -1,8 +1,7 @@
+- [ ] when tool error, don't block the agent
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [ ] fix fast_called with diagram
 - [ ] fix notUnderstand
-- [ ] fix when not call and search for call, it doesn't use llm fusion
-- [ ] when tool error, don't block the agent
 
 ---
 
@@ -45,6 +44,7 @@
 
 ---
 
+- [x] fix when not call and search for call, it doesn't use llm fusion
 - [x] Add website URL context
 - [x] Fix vision model
 - [x] use faster whisper small for STT
