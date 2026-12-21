@@ -419,7 +419,7 @@ def register_faster_whisper_dll_directories():
 loadPrint()#c
 
 class Sound:
-    def listenSRWhisper( is_call_checking: False ) -> str | int:
+    def listenSRWhisper( is_call_checking= False ) -> str | int:
         hearing_vocabulary = f"{ASSISTANT_NAME}, {USERNAME}, Vinada9952"
         def _get_whisper_model():
             global WHISPER_MODEL_INSTANCE, WHISPER_MODEL_DEVICE
