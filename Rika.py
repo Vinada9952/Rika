@@ -419,7 +419,7 @@ def register_faster_whisper_dll_directories():
 loadPrint()#c
 
 class Sound:
-    def listenSRWhisper() -> str | int:
+    def listenSRWhisper( is_call_checking: False ) -> str | int:
         hearing_vocabulary = f"{ASSISTANT_NAME}, {USERNAME}, Vinada9952"
         def _get_whisper_model():
             global WHISPER_MODEL_INSTANCE, WHISPER_MODEL_DEVICE
@@ -652,9 +652,13 @@ Whisper:
             return -1
         if WHISPER_MODEL is None:
             return sr_text
+
         whisper_text = _recognize_whisper(audio_data)
         print( f"{whisper_text=}" )
-
+        if is_call_checking:
+            if whisper_text:
+                return whisper_text
+            return sr_text
         # =========================
         # 3. FUSION
         # =========================
@@ -2134,7 +2138,7 @@ def checkAudioCall():
             print( "..." )
 
             if WHISPER_MODEL:
-                question = Sound.listenSRWhisper()
+                question = Sound.listenSRWhisper( True )
             else:
                 question = Sound.listenSR()
 
