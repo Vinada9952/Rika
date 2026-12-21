@@ -158,6 +158,7 @@ class SettingsApp(tk.Tk):
         ttk.Label(bar, textvariable=self.status, foreground="#666").pack(side="left")
         ttk.Button(bar, text="Quitter", command=self.destroy).pack(side="right")
         ttk.Button(bar, text="Recharger", command=self.reload).pack(side="right", padx=6)
+        ttk.Button(bar, text="Installer les dépendances", command=self.install_dependencies).pack(side="right", padx=6)
         ttk.Button(bar, text="Refaire le setup…", command=self.run_setup).pack(side="right")
         ttk.Button(bar, text="Enregistrer", command=self.save).pack(side="right")
 
@@ -209,6 +210,38 @@ class SettingsApp(tk.Tk):
         subprocess.run([sys.executable, SETUP_PATH], cwd=os.path.dirname(SETUP_PATH),
                        creationflags=flags)
         self.reload()
+
+    def install_dependencies(self):
+        if not messagebox.askyesno(
+            "Installer les dépendances",
+            "Installer les paquets de requirements.txt, FFmpeg et Ollama ?",
+        ):
+            return
+
+        requirements_path = os.path.join(os.path.dirname(SETUP_PATH), "requirements.txt")
+        if not os.path.isfile(requirements_path):
+            messagebox.showerror("Fichier introuvable", f"{requirements_path} n'existe pas.")
+            return
+        if os.name != "nt":
+            messagebox.showerror(
+                "Plateforme non prise en charge",
+                "L'installation de FFmpeg et Ollama via winget nécessite Windows.",
+            )
+            return
+
+        commands = [
+            f'"{sys.executable}" -m pip install -r "{requirements_path}"',
+            "winget install --id Gyan.FFmpeg --exact --silent --accept-package-agreements --accept-source-agreements",
+            "winget install --id Ollama.Ollama --exact --silent --accept-package-agreements --accept-source-agreements",
+        ]
+        results = [os.system(command) for command in commands]
+        if any(results):
+            messagebox.showwarning(
+                "Installation terminée avec erreurs",
+                "Une ou plusieurs commandes ont échoué. Vérifiez la console et winget.",
+            )
+        else:
+            messagebox.showinfo("Installation terminée", "Dépendances, FFmpeg et Ollama installés.")
 
     def collect(self):
         data = copy.deepcopy(self.original)  # conserve les clés inconnues
