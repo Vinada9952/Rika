@@ -1,17 +1,27 @@
 from pynput import mouse, keyboard
-import pygetwindow as gw
 import threading
 import pyautogui
-import win32gui
-import win32con
-import win32api
-import win32clipboard
 import pygame
 import socket
 import json
 import time
 import sys
 import cv2
+import os
+import platform
+
+try:
+    import pygetwindow as gw
+except (ImportError, NotImplementedError):
+    gw = None
+
+if sys.platform == "win32":
+    import win32gui
+    import win32con
+    import win32api
+    import win32clipboard
+else:
+    win32gui = win32con = win32api = win32clipboard = None
 
 charged = 0
 def charge():
@@ -41,33 +51,39 @@ LIGHT_BLUE = tuple( Json.read( "settings.json" )["gui"]["color"] )
 FONT = Json.read( "settings.json" )["gui"]["font"]
 
 pygame.init()
-screen = pygame.display.set_mode( ( WIDTH, HEIGHT ) )
+# On Linux/X11, an ARGB window lets compositing window managers expose the
+# alpha channel. Transparency requires a compositor (enabled by default on
+# most modern desktop environments).
+if sys.platform.startswith("linux"):
+    os.environ.setdefault("SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR", "0")
+    screen = pygame.display.set_mode( ( WIDTH, HEIGHT ), pygame.SRCALPHA )
+else:
+    screen = pygame.display.set_mode( ( WIDTH, HEIGHT ) )
 pygame.display.set_caption( 'Rika' )
 
 charge()
 
-hwnd = pygame.display.get_wm_info()["window"]
-win32gui.SetWindowLong( 
-    hwnd,
-    win32con.GWL_EXSTYLE,
-    ( 
-        win32gui.GetWindowLong( hwnd, win32con.GWL_EXSTYLE )
-        | win32con.WS_EX_LAYERED
-        | win32con.WS_EX_TOOLWINDOW   # ← cache l'icône de la barre des tâches
-    ) & ~win32con.WS_EX_APPWINDOW     # ← retire le style qui force l'apparition
-)
-win32gui.SetLayeredWindowAttributes( 
-    hwnd,
-    win32api.RGB( FILL_COLOR[0], FILL_COLOR[1], FILL_COLOR[2] ),
-    0,
-    win32con.LWA_COLORKEY
-)
-win32gui.SetWindowPos( 
-    hwnd,
-    win32con.HWND_TOPMOST,
-    0, 0, 0, 0,
-    win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
-)
+hwnd = pygame.display.get_wm_info().get("window")
+if sys.platform == "win32":
+    win32gui.SetWindowLong(
+        hwnd,
+        win32con.GWL_EXSTYLE,
+        (
+            win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            | win32con.WS_EX_LAYERED
+            | win32con.WS_EX_TOOLWINDOW
+        ) & ~win32con.WS_EX_APPWINDOW
+    )
+    win32gui.SetLayeredWindowAttributes(
+        hwnd,
+        win32api.RGB(*FILL_COLOR),
+        0,
+        win32con.LWA_COLORKEY
+    )
+    win32gui.SetWindowPos(
+        hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+        win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+    )
 
 charge()
 
@@ -148,33 +164,42 @@ def wrapText( text, font, max_width ):
 
 
 def _get_clipboard_text():
-    try:
-        win32clipboard.OpenClipboard()
+    if win32clipboard is not None:
         try:
-            data = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
-        except TypeError:
-            data = None
-        finally:
-            win32clipboard.CloseClipboard()
-        return data
-    except Exception:
-        try:
-            import tkinter as tk
-            r = tk.Tk()
-            r.withdraw()
-            data = r.clipboard_get()
-            r.destroy()
+            win32clipboard.OpenClipboard()
+            try:
+                data = win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT)
+            except TypeError:
+                data = None
+            finally:
+                win32clipboard.CloseClipboard()
             return data
         except Exception:
-            return None
+            pass
+    try:
+        import tkinter as tk
+        r = tk.Tk()
+        r.withdraw()
+        data = r.clipboard_get()
+        r.destroy()
+        return data
+    except Exception:
+        return None
 
 def forceTopmost():
-    win32gui.SetWindowPos( 
-        hwnd,
-        win32con.HWND_TOPMOST,
-        0, 0, 0, 0,
-        win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
-)
+    if sys.platform == "win32":
+        win32gui.SetWindowPos(
+            hwnd,
+            win32con.HWND_TOPMOST,
+            0, 0, 0, 0,
+            win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+        )
+    else:
+        try:
+            from pygame._sdl2 import Window
+            Window.from_display_module().always_on_top = True
+        except (ImportError, AttributeError, pygame.error):
+            pass
 
 # def onFocusGained( hwnd, callback ):
 #     global running
@@ -753,6 +778,8 @@ def _trigger( *_ ):
 def focusWindow():
     return
     print( "focus window" )
+    if gw is None:
+        return
     window = gw.getWindowsWithTitle( "Rika" )
     if window:
         win = window[0]
@@ -765,7 +792,12 @@ mouse.Listener( on_move=_trigger, on_click=_trigger, on_scroll=_trigger ).start(
 keyboard.Listener( on_press=_trigger ).start()
 
 client_socket = socket.socket( socket.AF_INET, socket.SOCK_STREAM )
-client_socket.connect( ( 'localhost', Json.read( "./settings.json" )["gui"]["communication-port"] ) )
+while True:
+    try:
+        client_socket.connect( ( 'localhost', Json.read( "./settings.json" )["gui"]["communication-port"] ) )
+        break
+    except ConnectionRefusedError:
+        time.sleep( 1 )
 
 socket_running = True
 queue_send = []
@@ -1063,7 +1095,9 @@ def main():
 
         text_y = rika.rect.y
 
-        screen.fill( FILL_COLOR )
+        # Preserve the transparent desktop area on Linux; Windows uses its
+        # native color-key transparency configured above.
+        screen.fill( (0, 0, 0, 0) if sys.platform.startswith("linux") else FILL_COLOR )
         if ready:
             for line in lines:
                 rendered = font.render( line, True, LIGHT_BLUE )

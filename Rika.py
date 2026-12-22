@@ -1954,6 +1954,12 @@ OUTILS DISPONIBLES :
     -> Résume moi cette page web
     -> Explique moi cet article
     -> Lis-moi la page web
+    -> C'est quoi ce site web
+    -> C'est quoi cette page web
+    -> Analyse les informations affichées sur cette page
+    -> Traduis le contenu de cette page
+    -> Quels sont les points principaux de cet article
+    -> Consulte cette page et réponds à ma question
 
 - webSearch
   - Faire une recherche sur le web
@@ -2071,6 +2077,7 @@ RÈGLES IMPORTANTES :
 - Si aucune action n'est nécessaire, tools DOIT être [].
 - Si une action est demandée, "tools" ne doit JAMAIS être vide.
 - Si l'utilisateur demande un lien, **NE DONNE PAS LE LIEN DANS LE MESSAGE**, mets toujours un tool openLink.
+- Essaie d'ouvrir les applications avant les liens
 - Quand on te demande d'ouvrir quelque chose, vérifie si c'est une application ou un lien, et ouvrir le bon outil en question
 - Quand on te demande de voir ou de regarder, c'est avec l'outil d'analyse d'image (ancienne ou nouvelle, dépendament du contexte).
 - Si tu hésites entre analyseNewImage et analyseOldImage, utilise toujours analyseNewImage.
@@ -2097,8 +2104,8 @@ RÈGLES IMPORTANTES :
 - Ne met pas de mise en page ou des choses dans le genre pour faire des tableaux, titres en gras, ressort un texte simple destiné à être affiché dans le terminal
 - Essaie de faire les messages les plus courts possibles
 - Ta réponse est fait pour être dite à l'oral. Garde des caractères normaux pouvant être dit par un module TTS. C'est à dire, ne met pas de parenthèses et autres trucs du genre
-- Si une erreur d'utilisation d'outil survient, essaie une autre fois, si l'erreur revient, arrête et dit le à l'utilisateur
 - Utilise tout les outils que tu peux et fait ton possible avec pour réussir ce que {USERNAME} te demande de faire
+- Quand je te pose une question sur un site web sans le mentionner, c'est que tu dois utiliser l'outil getActiveURL
 """
 
 loadPrint()#c
@@ -6218,6 +6225,22 @@ def chat():
                             "role": "user",
                             "content": "Email reçu sur l'adresse de l'utilisateur :\n\n" + json.dumps( email, indent=4 ),
                             "name": "getEmail tool"
+                        }
+                    )
+            if len( user_emails ) + len( emails ) != 0:
+                if not incognito:
+                    with conversation_mutex:
+                        conversation.append(
+                            {
+                                "role": "system",
+                                "content": f"Maintenant, fait ce que {USERNAME} t'a demandé de faire, en plus de lui résumer ses emails"
+                            }
+                        )
+                else:
+                    private_history.append(
+                        {
+                            "role": "system",
+                            "content": f"Maintenant, fait ce que {USERNAME} t'a demandé de faire, en plus de lui résumer ses emails"
                         }
                     )
 
