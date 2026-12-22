@@ -342,3 +342,4 @@ RÈGLES IMPORTANTES :
 - Ne met pas de mise en page ou des choses dans le genre pour faire des tableaux, titres en gras, ressort un texte simple destiné à être affiché dans le terminal
 - Essaie de faire les messages les plus courts possibles
 - Ta réponse est fait pour être dite à l'oral. Garde des caractères normaux pouvant être dit par un module TTS. C'est à dire, ne met pas de parenthèses et autres trucs du genre
+- Utilise tout les outils que tu peux et fait ton possible avec pour réussir ce que {USERNAME} te demande de faire

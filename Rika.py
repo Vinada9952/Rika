@@ -2097,6 +2097,8 @@ RÈGLES IMPORTANTES :
 - Ne met pas de mise en page ou des choses dans le genre pour faire des tableaux, titres en gras, ressort un texte simple destiné à être affiché dans le terminal
 - Essaie de faire les messages les plus courts possibles
 - Ta réponse est fait pour être dite à l'oral. Garde des caractères normaux pouvant être dit par un module TTS. C'est à dire, ne met pas de parenthèses et autres trucs du genre
+- Si une erreur d'utilisation d'outil survient, essaie une autre fois, si l'erreur revient, arrête et dit le à l'utilisateur
+- Utilise tout les outils que tu peux et fait ton possible avec pour réussir ce que {USERNAME} te demande de faire
 """
 
 loadPrint()#c
@@ -6310,174 +6312,191 @@ def chat():
                 while len( content["tools"] ) != 0:
                     responses = []
                     for tool in content["tools"]:
-                        params = tool["params"]
-                        print( f"Using {tool["name"]} tool\n\n" )
-                        log( "Using tool", tool, "info" )
-                        if tool["name"] == "analyseOldImage":
-                            result, do_response = analyseImage( params["source"], params["prompt"], False )
-                        elif tool["name"] == "analyseNewImage":
-                            result, do_response = analyseImage( params["source"], params["prompt"], True )
-                        elif tool["name"] == "sendEmail":
-                            if WIFI:
-                                result, do_response = sendEmail( params["receiver"], params["subject"], params["content"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "getActiveURL":
-                            result, do_response = getActiveURL()
-                        elif tool["name"] == "fetchURLContent":
-                            if WIFI:
-                                result, do_response = fetchURLContent( params["url"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "openLink":
-                            if WIFI:
-                                try:
-                                    query = params["query"]
-                                    result, do_response = openLink( query, False )
-                                except KeyError:
-                                    query = params["link"]
-                                    result, do_response = openLink( query, True )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "getLocalisation":
-                            if WIFI:
-                                result, do_response = getLocalisation()
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "getWeather":
-                            if WIFI:
-                                result, do_response = getWeather()
-                            else:
-                                result, do_response =f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "getTime":
-                            result, do_response = getTime()
-                        elif tool["name"] == "createChart":
-                            result, do_response = createChart( params["type"], params["title"], params["data"], params["x-axis-title"], params["y-axis-title"] )
-                        elif tool["name"] == "createWidget":
-                            if WIFI:
-                                result, do_response = createWidget( params["description"] )
-                            else:
-                                result, do_response =f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "startChrono":
-                            result, do_response = startChrono()
-                        elif tool["name"] == "stopChrono":
-                            result, do_response = getChrono()
-                        elif tool["name"] == "startTimer":
-                            result, do_response = startTimer( params["message"], params["duration"] )
-                        elif tool["name"] == "getRemainingTime":
-                            result, do_response = getRemainingTimerTime()
-                        elif tool["name"] == "openApp":
-                            result, do_response = openApp( params["app"] )
-                        elif tool["name"] == "doProtocol":
-                            result, do_response = doProtocol( params["protocol"] )
-                        elif tool["name"] == "playMusic":
-                            if WIFI:
-                                # print( "ceci sera affiché" )
-                                # print( params )
-                                try:
-                                    _ = params["volume"]
-                                except KeyError:
-                                    params["volume"] = DEFAULT_VOLUME
-                                result, do_response = playMusic( params["search"], params["type"], params["device"], params["volume"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "recognizeMusic":
-                            if WIFI:
-                                result, do_response = recognizeMusic()
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "setMusicState":
-                            if WIFI:
-                                result, do_response = setMusicState( params["state"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "changeMusicTrack":
-                            if WIFI:
-                                result, do_response = changeMusicTrack( params["target"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "saveFile":
-                            result, do_response = saveFile( params["name"], params["content"] )
-                        elif tool["name"] == "getFileList":
-                            result, do_response = getFileList()
-                        elif tool["name"] == "getFileContent":
-                            result, do_response = getFileContent( params["name"] )
-                        elif tool["name"] == "modifyFileContent":
-                            result, do_response = modifyFileContent( params["name"], params["content"] )
-                        elif tool["name"] == "webSearch":
-                            if WIFI:
-                                result, do_response = webSearch( params["query"] )
-                            else:
-                                result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                        elif tool["name"] == "setIncognito":
-                            incognito = params["value"]
-                            if incognito:
-                                result = "Le mode incognito est activé"
-                                sendNotification( "Mode incognito : " + str( result ) )
-                            else:
-                                with conversation_mutex:
-                                    conversation.append(
-                                        {
-                                            "role": "system",
-                                            "content": "... Conversation masquée ..."
-                                        }
-                                    )
-                                result = "Le mode incognito est désactivé"
-                                sendNotification( "Mode incognito : " + str( result ) )
-                                private_history = []
-                            do_response = False
-                        elif tool["name"] == "getIncognito":
-                            if incognito:
-                                result = "Le mode incognito est activé"
-                            else:
-                                result = "Le mode incognito est désactivé"
-                            do_response = True
-                        elif tool["name"] == "notUnderstand": # well agent doesn't know it exists, so it is useless for now
-                            if not fast_called:
-                                not_understand = True
-                                break
-                            else:
+                        try:
+                            params = tool["params"]
+                            print( f"Using {tool["name"]} tool\n\n" )
+                            log( "Using tool", tool, "info" )
+                            if tool["name"] == "analyseOldImage":
+                                result, do_response = analyseImage( params["source"], params["prompt"], False )
+                            elif tool["name"] == "analyseNewImage":
+                                result, do_response = analyseImage( params["source"], params["prompt"], True )
+                            elif tool["name"] == "sendEmail":
+                                if WIFI:
+                                    result, do_response = sendEmail( params["receiver"], params["subject"], params["content"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "getActiveURL":
+                                result, do_response = getActiveURL()
+                            elif tool["name"] == "fetchURLContent":
+                                if WIFI:
+                                    result, do_response = fetchURLContent( params["url"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "openLink":
+                                if WIFI:
+                                    try:
+                                        query = params["query"]
+                                        result, do_response = openLink( query, False )
+                                    except KeyError:
+                                        query = params["link"]
+                                        result, do_response = openLink( query, True )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "getLocalisation":
+                                if WIFI:
+                                    result, do_response = getLocalisation()
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "getWeather":
+                                if WIFI:
+                                    result, do_response = getWeather()
+                                else:
+                                    result, do_response =f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "getTime":
+                                result, do_response = getTime()
+                            elif tool["name"] == "createChart":
+                                result, do_response = createChart( params["type"], params["title"], params["data"], params["x-axis-title"], params["y-axis-title"] )
+                            elif tool["name"] == "createWidget":
+                                if WIFI:
+                                    result, do_response = createWidget( params["description"] )
+                                else:
+                                    result, do_response =f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "startChrono":
+                                result, do_response = startChrono()
+                            elif tool["name"] == "stopChrono":
+                                result, do_response = getChrono()
+                            elif tool["name"] == "startTimer":
+                                result, do_response = startTimer( params["message"], params["duration"] )
+                            elif tool["name"] == "getRemainingTime":
+                                result, do_response = getRemainingTimerTime()
+                            elif tool["name"] == "openApp":
+                                result, do_response = openApp( params["app"] )
+                            elif tool["name"] == "doProtocol":
+                                result, do_response = doProtocol( params["protocol"] )
+                            elif tool["name"] == "playMusic":
+                                if WIFI:
+                                    # print( "ceci sera affiché" )
+                                    # print( params )
+                                    try:
+                                        _ = params["volume"]
+                                    except KeyError:
+                                        params["volume"] = DEFAULT_VOLUME
+                                    result, do_response = playMusic( params["search"], params["type"], params["device"], params["volume"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "recognizeMusic":
+                                if WIFI:
+                                    result, do_response = recognizeMusic()
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "setMusicState":
+                                if WIFI:
+                                    result, do_response = setMusicState( params["state"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "changeMusicTrack":
+                                if WIFI:
+                                    result, do_response = changeMusicTrack( params["target"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "saveFile":
+                                result, do_response = saveFile( params["name"], params["content"] )
+                            elif tool["name"] == "getFileList":
+                                result, do_response = getFileList()
+                            elif tool["name"] == "getFileContent":
+                                result, do_response = getFileContent( params["name"] )
+                            elif tool["name"] == "modifyFileContent":
+                                result, do_response = modifyFileContent( params["name"], params["content"] )
+                            elif tool["name"] == "webSearch":
+                                if WIFI:
+                                    result, do_response = webSearch( params["query"] )
+                                else:
+                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
+                            elif tool["name"] == "setIncognito":
+                                incognito = params["value"]
+                                if incognito:
+                                    result = "Le mode incognito est activé"
+                                    sendNotification( "Mode incognito : " + str( result ) )
+                                else:
+                                    with conversation_mutex:
+                                        conversation.append(
+                                            {
+                                                "role": "system",
+                                                "content": "... Conversation masquée ..."
+                                            }
+                                        )
+                                    result = "Le mode incognito est désactivé"
+                                    sendNotification( "Mode incognito : " + str( result ) )
+                                    private_history = []
+                                do_response = False
+                            elif tool["name"] == "getIncognito":
+                                if incognito:
+                                    result = "Le mode incognito est activé"
+                                else:
+                                    result = "Le mode incognito est désactivé"
+                                do_response = True
+                            elif tool["name"] == "notUnderstand": # well agent doesn't know it exists, so it is useless for now
+                                if not fast_called:
+                                    not_understand = True
+                                    break
+                                else:
+                                    treating_response.join()
+                                    Sound.waitForSoundTofinish()
+                                    log( "Use sleepSystem", "call 2", "info" )
+                                    sleepSystem( True, AUDIO )
+                            elif tool["name"] == "sleepSystem":
                                 treating_response.join()
                                 Sound.waitForSoundTofinish()
-                                log( "Use sleepSystem", "call 2", "info" )
+                                log( "Use sleepSystem", "call 3", "info" )
                                 sleepSystem( True, AUDIO )
-                        elif tool["name"] == "sleepSystem":
-                            treating_response.join()
-                            Sound.waitForSoundTofinish()
-                            log( "Use sleepSystem", "call 3", "info" )
-                            sleepSystem( True, AUDIO )
-                        else:
-                            result = f"No tool found for {tool["name"]}"
-                        print( "tool use finished" )
-                        
-                        if not not_understand:
-                            if type( result ) == str:
-                                to_append = {
-                                    "role": "user",
-                                    "content": result,
-                                    "name": f"{tool["name"]} tool"
-                                }
-                            elif type( result ) == dict:
-                                to_append = {
-                                    "role": "user",
-                                    "content": json.dumps( result ),
-                                    "name": f"{tool["name"]} tool"
-                                }
                             else:
-                                to_append = {
-                                    "role": "user",
-                                    "content": str( result ),
-                                    "name": f"{tool["name"]} tool"
-                                }
+                                result = f"No tool found for {tool["name"]}"
+                            print( "tool use finished" )
+                            
+                            if not not_understand:
+                                if type( result ) == str:
+                                    to_append = {
+                                        "role": "user",
+                                        "content": result,
+                                        "name": f"{tool["name"]} tool"
+                                    }
+                                elif type( result ) == dict:
+                                    to_append = {
+                                        "role": "user",
+                                        "content": json.dumps( result ),
+                                        "name": f"{tool["name"]} tool"
+                                    }
+                                else:
+                                    to_append = {
+                                        "role": "user",
+                                        "content": str( result ),
+                                        "name": f"{tool["name"]} tool"
+                                    }
+                                if not incognito:
+                                    # print( "adding to regular conversation" )
+                                    with conversation_mutex:
+                                        conversation.append( to_append )
+                                else:
+                                    # print( "adding to private conversation" )
+                                    private_history.append( to_append )
+                            # print( f"{do_response=}, {responses=}" )
+                            responses.append( do_response )
+                        except Exception as e:
+                            error_message = f"Erreur lors de l'utilisation de l'outil {tool['name']} : {type(e).__name__}: {e}"
+                            print( error_message )
+                            log( error_message, "tool error", "error" )
+                            to_append = {
+                                "role": "user",
+                                "content": error_message,
+                                "name": f"{tool['name']} tool"
+                            }
                             if not incognito:
-                                # print( "adding to regular conversation" )
                                 with conversation_mutex:
                                     conversation.append( to_append )
                             else:
-                                # print( "adding to private conversation" )
                                 private_history.append( to_append )
-                        # print( f"{do_response=}, {responses=}" )
-                        responses.append( do_response )
+                            do_response = True
+                            responses.append( do_response )
                     
 
                     for response in responses:
