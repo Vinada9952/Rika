@@ -2,6 +2,7 @@
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
 - [ ] fix fast_called with diagram
 - [ ] fix notUnderstand
+- [ ] fix sleeping sound is not sync with animation's disparition
 
 ---
 
