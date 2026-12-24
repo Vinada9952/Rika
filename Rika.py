@@ -40,6 +40,7 @@ import datetime
 import win32con
 import win32api
 import win32gui
+import platform
 import colorsys
 import asyncio
 import win32ui
@@ -66,6 +67,15 @@ import io
 import re
 import os
 import gc
+
+current_os = platform.system()
+
+if current_os == "Windows":
+    from winsdk.windows.media.control import (
+        GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus
+    )
+    from winsdk.windows.media import MediaPlaybackType
 
 print( "Starting GUI..." )
 
@@ -847,174 +857,223 @@ def log( message, info, level ):
 
 loadPrint()#c
 
-class SpotifyPlayer:
-    SCOPE = (
-        "user-read-playback-state "
-        "user-modify-playback-state "
-        "user-read-currently-playing"
-    )
+class MediaController:
+    """Synchronous cross-platform media controller for Windows and Linux."""
 
-    def __init__(self, client_id: str, client_secret: str, redirect_uri: str = "https://127.0.0.1:9952/callback"):
-        self.sp = spotipy.Spotify(
-            auth_manager=SpotifyOAuth(
-                client_id=client_id,
-                client_secret=client_secret,
-                redirect_uri=redirect_uri,
-                scope=self.SCOPE,
-            )
-        )
+    @staticmethod
+    def _runAsync(coroutine):
+        """Runs a Windows async coroutine synchronously."""
+        return asyncio.run(coroutine)
 
-    def openSpotify(self):
-        """Lance Spotify sur l'ordinateur."""
-        subprocess.Popen( ["C:\\Users\\Vincent Boucher\\AppData\\Roaming\\Spotify\\Spotify.exe"], creationflags=subprocess.DETACHED_PROCESS, shell=True)
-        time.sleep( 5 )
-        
+    @staticmethod
+    async def _getWinSession(app_name=None):
+        """Finds a specific Windows media session by app name, or returns the current one."""
+        manager = await MediaManager.request_async()
+        if not app_name:
+            return manager.get_current_session()
 
-    # ------------------------------------------------------------------ #
-    #  Vérification des appareils                                          #
-    # ------------------------------------------------------------------ #
-
-    def _get_active_device(self) -> str | None:
-        """Retourne l'ID du premier appareil actif, ou None si aucun."""
-        devices = self.sp.devices().get("devices", [])
-        for d in devices:
-            if d["is_active"]:
-                return d["id"]
+        for session in manager.get_sessions():
+            if app_name.lower() in session.source_app_user_model_id.lower():
+                return session
         return None
 
-    def _ensure_device(self) -> str | None:
+    @staticmethod
+    def _getLinuxMetadata(player_name, metadata_key):
+        """Fetches a single metadata property from playerctl."""
+        try:
+            return subprocess.check_output(
+                ["playerctl", "-p", player_name, "metadata", metadata_key],
+                stderr=subprocess.DEVNULL
+            ).decode("utf-8").strip()
+        except subprocess.CalledProcessError:
+            return ""
+
+    @staticmethod
+    def _inferMediaType(app_name, album_title, raw_win_type=None):
+        """Infers whether the content is Music or Video based on app name and metadata."""
+        app_lower = app_name.lower()
+
+        music_apps = ["spotify", "musify", "itunes", "deezer", "tidal", "applemusic"]
+        video_players = ["vlc", "mpv", "mpc-hc", "potplayer", "netflix"]
+        browsers = ["chrome", "msedge", "firefox", "brave", "opera"]
+
+        if any(app in app_lower for app in music_apps):
+            return "Music"
+
+        if any(app in app_lower for app in video_players):
+            return "Video"
+
+        if any(browser in app_lower for browser in browsers):
+            # Browser music platforms (like YouTube Music) usually provide an album title,
+            # whereas standard YouTube videos leave the album field empty.
+            if album_title and album_title.strip():
+                return "Music"
+            return "Video"
+
+        # Fallback to native Windows MediaPlaybackType if available
+        if current_os == "Windows" and raw_win_type is not None:
+            if raw_win_type == MediaPlaybackType.VIDEO:
+                return "Video"
+            if raw_win_type == MediaPlaybackType.MUSIC:
+                return "Music"
+
+        return "Unknown"
+
+    @classmethod
+    def getAllMediaJson(cls, return_json_string=False):
         """
-        Vérifie qu'un appareil Spotify est disponible.
-        Si aucun n'est trouvé, appelle openSpotify() et réessaie.
-        Retourne l'ID de l'appareil, ou None si toujours indisponible.
+        Retrieves all open/active media sessions on the computer.
+        Returns a formatted JSON string by default, or a Python list of dicts if return_json_string=False.
         """
-        devices = self.sp.devices().get("devices", [])
+        media_list = []
 
-        if not devices:
-            # print("⚠️  Aucun appareil Spotify détecté. Lancement de Spotify...")
-            self.openSpotify()
-
-            # Réessaie jusqu'à 5 fois avec 1 seconde d'intervalle
-            for attempt in range(5):
-                time.sleep(1)
-                devices = self.sp.devices().get("devices", [])
-                if devices:
-                    # print("✅  Spotify détecté !")
-                    break
-            else:
-                # print("❌  Spotify n'a pas pu être lancé.")
-                return None
-
-        # Retourne l'appareil actif, sinon le premier disponible
-        for d in devices:
-            if d["is_active"]:
-                return d["id"]
-        return devices[0]["id"]
-
-    # ------------------------------------------------------------------ #
-    #  Lecture / Pause / Stop                                              #
-    # ------------------------------------------------------------------ #
-    def setVolume(self, volume: int, device):
-        """Définit le volume (0-100)."""
-        
-        # Limiter le volume entre 0 et 100
-        volume = max(0, min(100, volume))
-        self.sp.volume(volume, device)
-        # print(f"🔊  Volume : {volume}%")
-
-    def play(self, uri: str | None = None, device_id: str | None = None):
-        if device_id is None:
-            device_id = self._ensure_device()
-            if device_id is None:
-                return  # Abandon si Spotify n'est pas disponible
-
-        kwargs = {"device_id": device_id}
-        if uri:
-            if uri.startswith("spotify:track:"):
-                kwargs["uris"] = [uri]
-            else:
-                kwargs["context_uri"] = uri
-        self.sp.start_playback(**kwargs)
-        # print(f"▶  Lecture lancée{' : ' + uri if uri else ''}")
-
-    def pause(self):
-        self.sp.pause_playback()
-        # print("⏸  Pause")
-
-    def resume(self):
-        self.sp.start_playback()
-        # print("▶  Reprise")
-
-    def nextTrack(self):
-        self.sp.next_track()
-        # print("⏭  Titre suivant")
-
-    def previousTrack(self):
-        self.sp.previous_track()
-        # print("⏮  Titre précédent")
-
-    def shuffle(self, state: bool = True):
-        self.sp.shuffle(state)
-        # print(f"🔀  Shuffle : {'activé' if state else 'désactivé'}")
-
-    def nowPlaying(self) -> dict | None:
-        time.sleep( 0.5 )
-        current = self.sp.current_playback()
-        if not current or not current.get("item"):
-            return None
-        track = current["item"]
-        Json.write( track, "a.json" )
-        if current["is_playing"]:
-            info = {
-                "name": track["name"],
-                "artists": ", ".join(a["name"] for a in track["artists"]),
-                "album": track["album"]["name"],
-                "publication": ""
+        if current_os == "Windows":
+            win_status_map = {
+                PlaybackStatus.CLOSED: "Closed",
+                PlaybackStatus.OPENED: "Opened",
+                PlaybackStatus.CHANGING: "Changing",
+                PlaybackStatus.STOPPED: "Stopped",
+                PlaybackStatus.PLAYING: "Playing",
+                PlaybackStatus.PAUSED: "Paused"
             }
-            return info
-        return None
 
-    def listDevices(self) -> list[dict]:
-        devices = self.sp.devices().get("devices", [])
-        return devices
+            async def _fetchAll():
+                manager = await MediaManager.request_async()
+                sessions = manager.get_sessions()
+                results = []
 
-    def search(self, query: str, search_type: str = "track", limit: int = 5) -> list[dict]:
-        results = self.sp.search(q=query, type=search_type, limit=limit)
-        
-        types = search_type.split(",")
-        items = []
-        
-        for t in types:
-            key = f"{t.strip()}s"  # "track" -> "tracks", "playlist" -> "playlists"
-            if key in results:
-                for item in results[key]["items"]:
-                    if item is not None:  # ← filtre les None
-                        item["_search_type"] = t.strip()  # on tag chaque item avec son type
-                        items.append(item)
-        
-        return items, search_type
+                for session in sessions:
+                    media_info = await session.try_get_media_properties_async()
+                    playback_info = session.get_playback_info()
+                    status = (
+                        win_status_map.get(playback_info.playback_status, "Unknown")
+                        if playback_info else "Unknown"
+                    )
 
-    class SearchTypes:
-        def mix( *types ):
-            return ','.join( types )
+                    app_id = session.source_app_user_model_id or ""
+                    album_title = media_info.album_title or ""
+                    inferred_type = cls._inferMediaType(app_id, album_title, media_info.playback_type)
 
-        TRACK = "track"
-        ALBUM = "album"
-        ARTIST = "artist"
-        PLAYLIST = "playlist"
+                    results.append({
+                        "application": app_id,
+                        "status": status,
+                        "media_type": inferred_type,
+                        "title": media_info.title or "",
+                        "artist": media_info.artist or "",
+                        "album": album_title,
+                        "album_artist": media_info.album_artist or "",
+                        "genres": list(media_info.genres) if media_info.genres else []
+                    })
+                return results
 
-        def isInTypes( types ):
-            if type( types ) == str:
-                if types.find( ',' ) != -1:
-                    types = types.split( ',' )
-                else:
-                    if types not in ["track", "album", "artist", "playlist"]:
-                        return False
-            if type( types ) == list:
-                for item in types:
-                    if item not in ["track", "album", "artist", "playlist"]:
-                        return False
-            return True
+            media_list = cls._runAsync(_fetchAll())
+
+        elif current_os == "Linux":
+            try:
+                raw_players = subprocess.check_output(
+                    ["playerctl", "-l"], stderr=subprocess.DEVNULL
+                ).decode("utf-8").strip()
+                active_players = raw_players.splitlines() if raw_players else []
+            except subprocess.CalledProcessError:
+                active_players = []
+
+            for player in active_players:
+                try:
+                    status = subprocess.check_output(
+                        ["playerctl", "-p", player, "status"], stderr=subprocess.DEVNULL
+                    ).decode("utf-8").strip()
+                except subprocess.CalledProcessError:
+                    status = "Unknown"
+
+                album_title = cls._getLinuxMetadata(player, "album")
+                genre = cls._getLinuxMetadata(player, "xesam:genre")
+                track_num = cls._getLinuxMetadata(player, "xesam:trackNumber")
+                inferred_type = cls._inferMediaType(player, album_title)
+
+                media_list.append({
+                    "application": player,
+                    "status": status,
+                    "media_type": inferred_type,
+                    "title": cls._getLinuxMetadata(player, "title"),
+                    "artist": cls._getLinuxMetadata(player, "artist"),
+                    "album": album_title,
+                    "album_artist": cls._getLinuxMetadata(player, "albumArtist"),
+                    "genres": [genre] if genre else [],
+                })
+
+        if return_json_string:
+            return json.dumps(media_list, indent=4, ensure_ascii=False)
+        return media_list
+
+    @classmethod
+    def playPause(cls, app_name=None):
+        """Toggles play/pause for the active media or a specific application."""
+        if current_os == "Windows":
+            async def _action():
+                session = await cls._getWinSession(app_name)
+                if session:
+                    await session.try_toggle_play_pause_async()
+            cls._runAsync(_action())
+
+        elif current_os == "Linux":
+            cmd = ["playerctl", "-p", app_name, "play-pause"] if app_name else ["playerctl", "play-pause"]
+            subprocess.run(cmd, stderr=subprocess.DEVNULL)
+
+    @classmethod
+    def play(cls, app_name=None):
+        """Forces playback to start/resume."""
+        if current_os == "Windows":
+            async def _action():
+                session = await cls._getWinSession(app_name)
+                if session:
+                    await session.try_play_async()
+            cls._runAsync(_action())
+
+        elif current_os == "Linux":
+            cmd = ["playerctl", "-p", app_name, "play"] if app_name else ["playerctl", "play"]
+            subprocess.run(cmd, stderr=subprocess.DEVNULL)
+
+    @classmethod
+    def pause(cls, app_name=None):
+        """Forces playback to pause."""
+        if current_os == "Windows":
+            async def _action():
+                session = await cls._getWinSession(app_name)
+                if session:
+                    await session.try_pause_async()
+            cls._runAsync(_action())
+
+        elif current_os == "Linux":
+            cmd = ["playerctl", "-p", app_name, "pause"] if app_name else ["playerctl", "pause"]
+            subprocess.run(cmd, stderr=subprocess.DEVNULL)
+
+    @classmethod
+    def nextTrack(cls, app_name=None):
+        """Skips to the next media track."""
+        if current_os == "Windows":
+            async def _action():
+                session = await cls._getWinSession(app_name)
+                if session:
+                    await session.try_skip_next_async()
+            cls._runAsync(_action())
+
+        elif current_os == "Linux":
+            cmd = ["playerctl", "-p", app_name, "next"] if app_name else ["playerctl", "next"]
+            subprocess.run(cmd, stderr=subprocess.DEVNULL)
+
+    @classmethod
+    def previousTrack(cls, app_name=None):
+        """Returns to the previous media track."""
+        if current_os == "Windows":
+            async def _action():
+                session = await cls._getWinSession(app_name)
+                if session:
+                    await session.try_skip_previous_async()
+            cls._runAsync(_action())
+
+        elif current_os == "Linux":
+            cmd = ["playerctl", "-p", app_name, "previous"] if app_name else ["playerctl", "previous"]
+            subprocess.run(cmd, stderr=subprocess.DEVNULL)
 
 loadPrint()#c
 
@@ -1223,36 +1282,6 @@ loadPrint()#c
 
 os.makedirs( "./cache", exist_ok=True )
 os.makedirs( "./cache/screenshots", exist_ok=True )
-
-loadPrint()#c
-
-# Spotify settings
-SPOTIFY_CLIENT_ID = settings["spotify-player"]["client-id"]
-SPOTIFY_CLIENT_SECRET = settings["spotify-player"]["client-secret"]
-
-if WIFI:
-    try:
-        spotify = SpotifyPlayer( SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET )
-        IS_THERE_SPOTIFY = True
-    except Exception as e:
-        IS_THERE_SPOTIFY = False
-        log( "Error creating spotify instance", str( e ), "warning" )
-else:
-    IS_THERE_SPOTIFY = False
-    log( "No wifi access", "Spotify features will be unavailable", "warning" )
-DEFAULT_VOLUME = settings["spotify-player"]["default-spotify-volume"]
-
-formatted_devices = ""
-DEVICES = settings["spotify-player"]["available-devices"]
-DEFAULT_DEVICE = settings["spotify-player"]["default-device"]
-for device in DEVICES:
-    formatted_devices += f"\n    -> {device}"
-
-
-PLAYLISTS = Json.read( settings["directories"]["assets"]["playlists"] )
-playlists_formatted = ''
-for playlist in PLAYLISTS:
-    playlists_formatted += f"\n    -> {playlist["name"]} ({playlist["type"]}): {playlist["description"]}"
 
 loadPrint()#c
 
@@ -4407,104 +4436,22 @@ loadPrint()#c
 def recognizeMusic() -> dict:
     """Point d'entrée public. Retourne un dict avec les infos de la musique détectée."""
     data = asyncio.run(_recognize_music_async())
-    spotify_data = spotify.nowPlaying()
+    music_data = MediaController.getAllMediaJson()
+    for i, data in enumerate( music_data ):
+        if data["media_type"] != "Music":
+            music_data.pop( i )
     speaker_data = data["speaker"]
     microphone_data = data["microphone"]
     to_return =  "Aucune chanson trouvé"
     if microphone_data != None:
         to_return = "Chanson trouvé sur le microphone :\n" + str( microphone_data )
     if speaker_data != None:
-        to_return = "Chanson trouvé sur le microphone :\n" + str( speaker_data )
-    if spotify_data != None:
-        to_return = "Chanson trouvé sur le microphone :\n" + str( spotify_data )
+        to_return = "Chanson trouvé sur le speaker :\n" + str( speaker_data )
+    if music_data != None or music_data != []:
+        to_return = f"Chanson trouvé sur le lecteur système :\n" + str( music_data )
     print( to_return )
     return to_return, True
 
-loadPrint()#c
-
-def setMusicState( state: bool ):
-    global spotify
-
-    if not IS_THERE_SPOTIFY:
-        log( "Playing spotify error", "No spotify, Impossible de faire jouer de la musique", "error" )
-        return "Impossible de faire jouer de la musique", True
-    
-    while True:
-        devices = spotify.listDevices()
-        # print( f"{devices=}" )
-        log( "Spotify devices", devices, "info" )
-        if devices == []:
-            spotify.openSpotify()
-        else:
-            break
-
-
-    if state:
-        spotify.resume()
-        return "La chanson a bien été repartie", False
-    else:
-        spotify.pause()
-        return "La chanson a bien été pausé", False
-
-loadPrint()#c
-
-def changeMusicTrack( target: str ):
-    global spotify
-
-    if not IS_THERE_SPOTIFY:
-        log( "Playing spotify error", "No spotify, Impossible de faire jouer de la musique", "error" )
-        return "Impossible de faire jouer de la musique", True
-    
-    while True:
-        devices = spotify.listDevices()
-        # print( f"{devices=}" )
-        log( "Spotify devices", devices, "info" )
-        if devices == []:
-            spotify.openSpotify()
-        else:
-            break
-
-    if target == "next":
-        spotify.nextTrack()
-        return "La prochaine musique joue maintenant", False
-    elif target == "previous":
-        spotify.previousTrack()
-        return "La musique précédente joue maintenant", False
-    else:
-        return f"Le choix \"{target}\" n'est pas valide, acceptés : \"next\" ou \"previous\"", True
-
-loadPrint()#c
-
-def playMusic( search, types, choosed_device, volume ):
-    devices = spotify.listDevices()
-    if not IS_THERE_SPOTIFY:
-        log( "Playing spotify error", "No spotify, Impossible de faire jouer de la musique", "error" )
-        return "Impossible de faire jouer de la musique", True
-    try:
-        while True:
-            devices = spotify.listDevices()
-            # print( f"{devices=}" )
-            log( "Spotify devices", devices, "info" )
-            if devices == []:
-                spotify.openSpotify()
-            else:
-                break
-        found = False
-        for device in devices:
-            if device["type"] == choosed_device:
-                found = True
-                device_id = device["id"]
-        if not found:
-            return "Appareil impossible à trouver. Assurez vous que l'application est ouverte sur l'appareil en question", True
-        results, _ = spotify.search( search, types )
-        spotify.play( results[0]["uri"], device_id )
-        spotify.setVolume( volume, device_id )
-        return "Succès pour faire jouer le titre", False
-    except Exception as e:
-        log( "Spotify error", str( e ), "error" )
-        return "Erreur pour faire jouer le contenu", True
-    # else:
-    #     return "Type(s) non valide", True
 
 loadPrint()#c
 
@@ -6368,30 +6315,9 @@ def chat():
                                 result, do_response = openApp( params["app"] )
                             elif tool["name"] == "doProtocol":
                                 result, do_response = doProtocol( params["protocol"] )
-                            elif tool["name"] == "playMusic":
-                                if WIFI:
-                                    # print( "ceci sera affiché" )
-                                    # print( params )
-                                    try:
-                                        _ = params["volume"]
-                                    except KeyError:
-                                        params["volume"] = DEFAULT_VOLUME
-                                    result, do_response = playMusic( params["search"], params["type"], params["device"], params["volume"] )
-                                else:
-                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
                             elif tool["name"] == "recognizeMusic":
                                 if WIFI:
                                     result, do_response = recognizeMusic()
-                                else:
-                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                            elif tool["name"] == "setMusicState":
-                                if WIFI:
-                                    result, do_response = setMusicState( params["state"] )
-                                else:
-                                    result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
-                            elif tool["name"] == "changeMusicTrack":
-                                if WIFI:
-                                    result, do_response = changeMusicTrack( params["target"] )
                                 else:
                                     result, do_response = f"Aucune connexion internet, impossible d'accéder à l'outil {tool["name"]}", True
                             elif tool["name"] == "saveFile":
