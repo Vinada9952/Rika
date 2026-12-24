@@ -2,6 +2,7 @@
 - [ ] fix fast_called with diagram
 - [ ] fix notUnderstand
 - [ ] fix sleeping sound is not sync with animation's disparition
+- [ ] fix getEmail (agent has to differenciate email from prompt) : Make agent know how many emails unread and agent use tool to get emails
 
 ---
 
