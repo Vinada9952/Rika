@@ -1,7 +1,9 @@
 """
-Interface de modification des paramètres (settings.json).
-Lancement : python settings_ui.py [chemin/vers/settings.json]
-Aucune dépendance externe (Tkinter est fourni avec Python).
+Setup + interface de modification des paramètres (settings.json).
+
+  python setup.py            -> lance le setup si settings.json n'existe pas, puis ouvre l'interface
+  python setup.py --setup    -> force le setup (console uniquement)
+  python setup.py chemin.json -> ouvre l'interface sur un autre fichier de paramètres
 """
 import copy
 import json
@@ -12,13 +14,11 @@ import sys
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, colorchooser
 
-SETTINGS_PATH = sys.argv[1] if len(sys.argv) > 1 else "./settings.json"
-SETUP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup.py")
+_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+SCRIPT_PATH = os.path.abspath(__file__)
+SETTINGS_PATH = os.path.abspath(_args[0]) if _args else os.path.join(os.path.dirname(SCRIPT_PATH), "settings.json")
+os.chdir(os.path.dirname(SCRIPT_PATH))  # les chemins "./..." du setup sont relatifs à ce dossier
 
-ALL_DEVICES = [
-    "Computer", "Smartphone", "Tablet", "Speaker", "TV", "AVR", "STB",
-    "AudioDongle", "GameConsole", "CastAudio", "CastVideo", "Automobile",
-]
 WHISPER_MODELS = ["tiny", "base", "small", "medium", "large", "turbo"]
 WHISPER_CHOICES = ["(aucun)"] + WHISPER_MODELS + ["fw-" + m for m in WHISPER_MODELS]
 VOICES = [
@@ -28,7 +28,297 @@ VOICES = [
 ]
 
 
-# ---------------------------------------------------------------- utilitaires
+# ====================================================================== SETUP
+def listen( language: str = "fr-FR" ):
+    import speech_recognition as sr  # importé ici : le pip install du setup doit passer avant
+    r = sr.Recognizer()
+    with sr.Microphone() as source:
+        try:
+            r.adjust_for_ambient_noise( 1 )
+        except AssertionError:
+            pass
+        # r.adjust_for_ambient_noise( 1 )
+        audio_data = r.listen( source=source, phrase_time_limit=10 )
+    try:
+        text = r.recognize_google( audio_data, language=language )
+        text = str( text )
+        return text
+    except sr.UnknownValueError:
+        return -1
+    except sr.RequestError:
+        return -2
+
+
+class Json:
+    @staticmethod
+    def write( informations: dict, json_name: str ):
+        json_object = json.dumps( informations, indent=4 )
+        with open( json_name, 'w', encoding="utf-8" ) as outfile:
+            outfile.write( json_object )
+
+    @staticmethod
+    def read( json_name: str ):
+        with open( json_name, 'r', encoding="utf-8" ) as infile:
+            informations = json.load( infile )
+        return informations
+
+
+def getYesNoInput( prompt, not_valid_msg, choices ):
+    while True:
+        ask = input( prompt )
+        if ask.lower() in choices:
+            return ask
+        else:
+            print( not_valid_msg )
+
+
+def run_setup():
+    # --- installation des dépendances (comme avant, automatiquement) ---
+    os.system( "pip install -r requirements.txt" )
+    os.system( "winget install ffmpeg" )
+    print( "please install omniroute with npm install -g omniroute" )
+
+    os.makedirs( "./cache", exist_ok=True )
+    os.makedirs( "./cache/screenshots", exist_ok=True )
+    os.makedirs( "./assets/protocols/", exist_ok=True )
+    os.makedirs( "./debug", exist_ok=True )
+    Json.write(
+        [
+            {
+                "name": "Rick",
+                "command": "curl ASCII.live/rick",
+                "description": "Un petit rickroll"
+            }
+        ],
+        "./assets/protocols/protocols.json"
+    )
+    Json.write(
+        [
+            {
+                "name": "Exemple 1",
+                "email": "exemple1@gmail.com",
+                "phone": [123, 456, 7890],
+                "relation": "cousin",
+                "language": "Français"
+            },
+            {
+                "name": "Exemple 2",
+                "email": "exemple2@gmail.com",
+                "phone": None,
+                "relation": "ami",
+                "language": "English"
+            }
+        ],
+        "./assets/contacts.json"
+    )
+    Json.write( [0, 0], "./assets/conversation.json" )
+    Json.write(
+        [
+            {
+                "name": "my mcdonalds order",
+                "type": "playlist",
+                "description": "Some funny playlist"
+            }
+        ],
+        "./assets/playlists.json"
+    )
+
+    with open( "./assets/usernote.txt", 'w' ) as f:
+        f.write( "" )
+
+    api_key = input( "Clé API omniroute (Vous pouvez la configurer en lançant/installant omniroute https://github.com/diegosouzapw/OmniRoute/npm install omniroute) : " )
+    name = input( "Votre nom : " )
+    user = input( "Votre email : " )
+
+    ask = getYesNoInput( "Voulez vous modifier le nom de l'agent ? (o/n) : ", "choix invalide", ['o', 'n'] )
+
+    if ask == 'o':
+        assistant_name = input( "Nom de l'agent : " )
+        call_names = []
+        calibration = 0
+        while True:
+            print( "Dites le nom de l'agent dans votre microphone..." )
+            listened = listen()
+            print( "patientez..." )
+            if listened not in call_names:
+                call_names.append( listened )
+            else:
+                calibration += 1
+            if calibration == 5:
+                break
+    else:
+        assistant_name = "Rika"
+        call_names = [
+            "ikea",
+            "reka",
+            "rica",
+            "richard",
+            "fr\u00e9quence",
+            "rika",
+            "précaire",
+            "érika",
+            "erika",
+            "requin",
+            "rita",
+            "ricardo",
+            "carte",
+            "ria",
+            "récarme",
+            "Grécia",
+            "cartes",
+            "krika",
+            "réca",
+            "réka",
+            "reca",
+            "regarde",
+            "rivière",
+            "rik",
+            "recap",
+            "riga",
+            "richelieu",
+            "robert",
+            "ricard",
+            "lucas"
+        ]
+
+    ask = getYesNoInput( "Voulez vous utiliser un modèle Whisper ? (o/n) : ", "choix invalide", ['o', 'n'] )
+    if ask == 'o':
+        whisper_model = getYesNoInput(
+            """Choisissez un modèle Whisper :
+0. aucun
+1. tiny
+2. base
+3. small
+4. medium
+5. large
+6. turbo
+> """,
+            "choix invalide",
+            ['0', '1', '2', '3', '4', '5', '6']
+        )
+        if whisper_model == '0':
+            whisper_model = None
+        elif whisper_model == '1':
+            whisper_model = "tiny"
+        elif whisper_model == '2':
+            whisper_model = "base"
+        elif whisper_model == '3':
+            whisper_model = "small"
+        elif whisper_model == '4':
+            whisper_model = "medium"
+        elif whisper_model == '5':
+            whisper_model = "large"
+        elif whisper_model == '6':
+            whisper_model = "turbo"
+
+        ask = getYesNoInput( "Voulez-vous utiliser faster whisper au lieu de whisper ? (o/n) : ", "choix invalide", ['o', 'n'] )
+        if ask == 'o':
+            whisper_model = "fw-" + whisper_model
+    else:
+        whisper_model = None
+
+    ask = getYesNoInput( "Voulez vous mettre un email pour l'agent ? (o/n) : ", "choix invalide", ['o', 'n'] )
+    if ask.lower() == 'o':
+        email = input( "Email de L'agent : " )
+        pwd = input( "Mot de passe de l'agent pour l'email (https://myaccount.google.com/apppasswords)" )
+        user_pwd = input( "Mot de passe de votre email pour l'agent (https://myaccount.google.com/apppasswords)" )
+    else:
+        email = "No Email Available"
+        pwd = "No Email Available"
+        user_pwd = "No Email Available"
+
+    base_settings = {
+        "assistant-name": assistant_name,
+        "api": {
+            "api-key": api_key,
+            "max-api-retries": 10
+        },
+        "call": {
+            "names": call_names,
+            "hotkey": "ctrl+alt+r"
+        },
+        "audio": {
+            "audio": True,
+            "audio-duration-threshold": 15,
+            "voice": "fr-CA-SylvieNeural",
+            "listen-time-limit": 20,
+            "confirmation-sound": "./assets/default/rescopicsound-ui-alert-menu-modern-interface-confirm-small-230482.mp3",
+            "voice-volume": 1,
+            "whisper-model": whisper_model
+        },
+        "directories": {
+            "cache": {
+                "screenshots": "./cache/screenshots/",
+                "cache": "./cache/",
+                "webcam": "./cache/captured.jpg",
+                "log": "./cache/log.json",
+                "widgets": "./cache/widget.py"
+            },
+            "debug": "./debug/",
+            "assets": {
+                "protocols": "./assets/protocols/protocols.json",
+                "contacts": "./assets/contacts.json",
+                "playlists": "./assets/playlists.json",
+                "usernote": "./assets/usernote.txt",
+                "conversation": "./assets/conversation.json"
+            },
+            "apps-path": {
+                "get-env":[
+                    {
+                        "key": "ProgramFiles",
+                        "default": "C:/Program Files"
+                    },
+                    {
+                        "key": "ProgramFiles(x86)",
+                        "default": "C:/Program Files (x86)"
+                    }
+                ],
+                "expand-user": [
+                    "~/AppData/Local",
+                    "~/AppData/Roaming",
+                    "~/Desktop",
+                    "~/Documents"
+                ],
+                "normal": [
+                    "C:/XboxGames"
+                ]
+            }
+        },
+        "email": {
+            "smtp": {
+                "server": "smtp.gmail.com",
+                "port": 587
+            },
+            "user-email": {
+                "name": name,
+                "email": user,
+                "pwd": user_pwd
+            },
+            "agent-email": {
+                "email": email,
+                "pwd": pwd
+            }
+        },
+        "server": {
+            "url": None,
+            "set-conversation": "setConversation",
+            "get-conversation": "getConversation",
+            "omniroute": "http://localhost:20128"
+        },
+        "gui":{
+            "color": [ 3, 232, 252 ],
+            "font": "./assets/gui/Nasalization Rg.otf",
+            "communication-port": 6789,
+            "notifications": True
+        },
+        "reset-protocol-name": "Mémoire Saturée",
+        "webcam-port-id": 1
+    }
+
+    Json.write( base_settings, SETTINGS_PATH )
+
+
+# ============================================================ INTERFACE (UI)
 def get_path(data, path, default=None):
     for key in path:
         if not isinstance(data, dict) or key not in data:
@@ -78,12 +368,6 @@ class Field:
             rgb = v if isinstance(v, list) and len(v) == 3 else [0, 0, 0]
             self.extra["rgb"] = [int(c) for c in rgb]
             self._refresh_color()
-        elif k == "devices":
-            selected = set(v or [])
-            for name, var in self.extra["vars"].items():
-                var.set(name in selected)
-            # appareils inconnus déjà présents : on les conserve
-            self.extra["unknown"] = [d for d in (v or []) if d not in self.extra["vars"]]
 
     # -- widget -> valeur
     def dump(self):
@@ -109,9 +393,6 @@ class Field:
                 return list(self.widget.get(0, "end"))
             if k == "color":
                 return list(self.extra["rgb"])
-            if k == "devices":
-                chosen = [n for n, var in self.extra["vars"].items() if var.get()]
-                return chosen + self.extra.get("unknown", [])
         except ValueError as e:
             raise ValueError(f"« {self.label} » : valeur invalide ({e})")
         raise ValueError(f"Type inconnu : {k}")
@@ -123,7 +404,6 @@ class Field:
         self.extra["text"].set(f"[{r}, {g}, {b}]  {hex_color}")
 
 
-# ------------------------------------------------------------------ application
 class SettingsApp(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -147,19 +427,18 @@ class SettingsApp(tk.Tk):
         self._tab_general()
         self._tab_audio()
         self._tab_email()
-        self._tab_spotify()
         self._tab_server()
         self._tab_dirs()
         self._tab_raw()
 
         bar = ttk.Frame(self)
         bar.pack(fill="x", padx=10, pady=(4, 10))
-        self.status = tk.StringVar(value=f"Fichier : {os.path.abspath(SETTINGS_PATH)}")
+        self.status = tk.StringVar(value=f"Fichier : {SETTINGS_PATH}")
         ttk.Label(bar, textvariable=self.status, foreground="#666").pack(side="left")
         ttk.Button(bar, text="Quitter", command=self.destroy).pack(side="right")
         ttk.Button(bar, text="Recharger", command=self.reload).pack(side="right", padx=6)
         ttk.Button(bar, text="Installer les dépendances", command=self.install_dependencies).pack(side="right", padx=6)
-        ttk.Button(bar, text="Refaire le setup…", command=self.run_setup).pack(side="right")
+        ttk.Button(bar, text="Refaire le setup…", command=self.rerun_setup).pack(side="right")
         ttk.Button(bar, text="Enregistrer", command=self.save).pack(side="right")
 
         self.bind("<Control-s>", lambda e: self.save())
@@ -173,7 +452,7 @@ class SettingsApp(tk.Tk):
         except FileNotFoundError:
             messagebox.showerror(
                 "Fichier introuvable",
-                f"{SETTINGS_PATH} n'existe pas.\nLancez d'abord le script d'installation.",
+                f"{SETTINGS_PATH} n'existe pas.\nLancez : python setup.py --setup",
             )
             sys.exit(1)
         except json.JSONDecodeError as e:
@@ -191,10 +470,7 @@ class SettingsApp(tk.Tk):
         self.load_all()
         self.status.set("Paramètres rechargés depuis le fichier.")
 
-    def run_setup(self):
-        if not os.path.exists(SETUP_PATH):
-            messagebox.showerror("Setup introuvable", f"{SETUP_PATH} n'existe pas.")
-            return
+    def rerun_setup(self):
         if not messagebox.askyesno(
             "Refaire le setup",
             "Le setup va se lancer dans une console et réécrire settings.json "
@@ -207,8 +483,8 @@ class SettingsApp(tk.Tk):
         flags = subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0
         self.status.set("Setup en cours dans la console… fermez-la quand c'est fini.")
         self.update_idletasks()
-        subprocess.run([sys.executable, SETUP_PATH], cwd=os.path.dirname(SETUP_PATH),
-                       creationflags=flags)
+        subprocess.run([sys.executable, SCRIPT_PATH, "--setup", SETTINGS_PATH],
+                       cwd=os.path.dirname(SCRIPT_PATH), creationflags=flags)
         self.reload()
 
     def install_dependencies(self):
@@ -218,7 +494,7 @@ class SettingsApp(tk.Tk):
         ):
             return
 
-        requirements_path = os.path.join(os.path.dirname(SETUP_PATH), "requirements.txt")
+        requirements_path = os.path.join(os.path.dirname(SCRIPT_PATH), "requirements.txt")
         if not os.path.isfile(requirements_path):
             messagebox.showerror("Fichier introuvable", f"{requirements_path} n'existe pas.")
             return
@@ -443,28 +719,6 @@ class SettingsApp(tk.Tk):
         self.entry(t, "Email", ("email", "agent-email", "email"))
         self.entry(t, "Mot de passe d'application", ("email", "agent-email", "pwd"), secret=True)
 
-    def _tab_spotify(self):
-        t = self._new_tab("Spotify")
-        self._section(t, "Identifiants")
-        self.entry(t, "Client ID", ("spotify-player", "client-id"), kind="nstr")
-        self.entry(t, "Client secret", ("spotify-player", "client-secret"), kind="nstr",
-                   secret=True, hint="https://developer.spotify.com/dashboard (vide = désactivé)")
-        self._section(t, "Lecture")
-        self.entry(t, "Appareil par défaut", ("spotify-player", "default-device"), values=ALL_DEVICES)
-        self.entry(t, "Volume par défaut (0-100)", ("spotify-player", "default-spotify-volume"),
-                   kind="int")
-        row = t.grid_size()[1]
-        ttk.Label(t, text="Appareils disponibles").grid(row=row, column=0, sticky="nw", pady=3)
-        f = self._add_field(("spotify-player", "available-devices"), "Appareils disponibles", "devices")
-        box = ttk.Frame(t)
-        box.grid(row=row, column=1, columnspan=2, sticky="w", pady=3)
-        f.extra["vars"] = {}
-        for i, name in enumerate(ALL_DEVICES):
-            var = tk.BooleanVar()
-            f.extra["vars"][name] = var
-            ttk.Checkbutton(box, text=name, variable=var).grid(
-                row=i // 3, column=i % 3, sticky="w", padx=(0, 16), pady=1)
-
     def _tab_server(self):
         t = self._new_tab("Serveur")
         self._section(t, "Serveur de conversation")
@@ -523,5 +777,12 @@ class SettingsApp(tk.Tk):
         self.status.set("JSON appliqué au formulaire (pas encore enregistré).")
 
 
+# ================================================================= LANCEMENT
 if __name__ == "__main__":
+    forced = "--setup" in sys.argv
+    if forced or not os.path.exists(SETTINGS_PATH):
+        run_setup()
+        if forced:
+            input( "Setup terminé. Appuyez sur Entrée pour fermer..." )
+            sys.exit(0)
     SettingsApp().mainloop()
