@@ -1,5 +1,5 @@
 - [ ] fix music player : change to default windows API (all playing files, so video/music, web or local)
-- [ ] fix fast_called with diagram
+- [ ] fix fast_called with diagram or remove fast_called (and make Rika respond only if there is only the call word)
 - [ ] fix notUnderstand
 - [ ] fix sleeping sound is not sync with animation's disparition
 - [ ] fix getEmail (agent has to differenciate email from prompt) : Make agent know how many emails unread and agent use tool to get emails
